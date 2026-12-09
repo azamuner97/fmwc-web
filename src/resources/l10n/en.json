@@ -157,6 +157,8 @@
     "gameParticipantOverviewWaiting": "Waiting for participant status.",
     "gameParticipantPlayer": "Player",
     "gameParticipantSupporter": "Supporter",
+    "gameParticipantHunter": "Hunter",
+    "gameNameWithRole": "{name} ({role})",
     "gameParticipantYou": "You",
     "gameParticipantInGame": "In game",
     "gameParticipantCaught": "Caught",

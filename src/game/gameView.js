@@ -436,7 +436,12 @@ export const participantsView = (status, offsetMs, now = Date.now()) =>
         break: breakView(item.break, offsetMs, now),
       };
     })
-    .sort((a, b) => Number(a.caught) - Number(b.caught) || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        Number(a.caught) - Number(b.caught) ||
+        a.name.localeCompare(b.name) ||
+        a.memberId - b.memberId,
+    );
 
 export const fixedLiveMinutes = (limits) => {
   const minutes = limits?.fixedLiveMinutes;
@@ -570,6 +575,7 @@ export const timetableView = (
         scheduledAt: item.scheduledAt,
         memberId: item.memberId,
         name: participant?.name ?? null,
+        role: participant?.role ?? null,
         state,
         upcoming: scheduled > current,
         remainingMs: Math.max(0, scheduled - current),

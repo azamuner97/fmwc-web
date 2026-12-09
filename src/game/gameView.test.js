@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { liveShareReason } from './gameText.js';
+import { liveShareReason, nameWithRole, roleText } from './gameText.js';
 import {
   activeHunterLiveShares,
   breakView,
@@ -595,6 +595,55 @@ test('hunters see every participant with the named speedhunt state and breaks', 
     [],
     'players get none',
   );
+});
+
+test('names repeat across roles: lists keep both members by ID and can show the role', () => {
+  const now = at('2026-11-09T12:00:00Z');
+  const status = {
+    participants: [
+      { memberId: 22, name: 'Anna', role: 'supporter', caught: false },
+      { memberId: 21, name: 'Anna', role: 'player', caught: false },
+    ],
+  };
+  const participants = participantsView(status, 0, now);
+  assert.deepEqual(
+    participants.map((item) => [item.memberId, item.name, item.role]),
+    [
+      [21, 'Anna', 'player'],
+      [22, 'Anna', 'supporter'],
+    ],
+  );
+  const pings = [21, 22].map((memberId) => ({
+    entryId: memberId,
+    memberId,
+    scheduledAt: '2026-11-09T12:05:00Z',
+    state: 'scheduled',
+  }));
+  assert.deepEqual(
+    timetableView(pings, { participants, offsetMs: 0, now }).map((item) => [
+      item.memberId,
+      item.name,
+      item.role,
+    ]),
+    [
+      [21, 'Anna', 'player'],
+      [22, 'Anna', 'supporter'],
+    ],
+  );
+  const t = (key, values) =>
+    fillText(
+      {
+        gameParticipantPlayer: 'Player',
+        gameParticipantSupporter: 'Supporter',
+        gameParticipantHunter: 'Hunter',
+        gameNameWithRole: '{name} ({role})',
+      }[key],
+      values,
+    );
+  assert.equal(roleText(t, 'hunter'), 'Hunter');
+  assert.equal(roleText(t, 'spectator'), '');
+  assert.equal(nameWithRole(t, 'Anna', 'supporter'), 'Anna (Supporter)');
+  assert.equal(nameWithRole(t, 'Anna', undefined), 'Anna');
 });
 
 test('hunter speedhunt controls offer static and timed live pings', () => {

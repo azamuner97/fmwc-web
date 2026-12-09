@@ -3,6 +3,19 @@
 export const capitalized = (value) =>
   String(value).charAt(0).toUpperCase() + String(value).slice(1);
 
+const roleKeys = new Map([
+  ['player', 'gameParticipantPlayer'],
+  ['supporter', 'gameParticipantSupporter'],
+  ['hunter', 'gameParticipantHunter'],
+]);
+
+/** A member's role as text; names repeat across roles, so mixed lists show it. */
+export const roleText = (t, role) => (roleKeys.has(role) ? t(roleKeys.get(role)) : '');
+
+/** "Anna (Player)", or the name alone when the role is unknown. */
+export const nameWithRole = (t, name, role) =>
+  roleKeys.has(role) ? t('gameNameWithRole', { name, role: roleText(t, role) }) : name;
+
 export const speedhuntLabel = (t, { pingCount, pingLimit }) => {
   if (!Number.isSafeInteger(pingCount) || pingCount <= 0) return t('gameSpeedhuntActive');
   return t(

@@ -11,6 +11,7 @@ import {
 } from '@mui/material';
 import { participantOverviewView } from './gameView';
 import useGameTranslation from './useGameTranslation';
+import { roleText } from './gameText';
 
 const ParticipantOverviewCard = ({ status, ownMemberId }) => {
   const t = useGameTranslation();
@@ -32,9 +33,7 @@ const ParticipantOverviewCard = ({ status, ownMemberId }) => {
       {participants.length > 0 && (
         <List dense aria-labelledby="participant-overview-heading">
           {participants.map((item, index) => {
-            const role = t(
-              item.role === 'player' ? 'gameParticipantPlayer' : 'gameParticipantSupporter',
-            );
+            const role = roleText(t, item.role);
             return (
               <Fragment key={item.memberId}>
                 {index > 0 && <Divider component="li" />}
