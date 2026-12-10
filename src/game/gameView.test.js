@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { liveShareReason, nameWithRole, roleText } from './gameText.js';
 import {
-  activeHunterLiveShares,
+  gameGroups,
+  gameTranslator,
+  groupPlural,
+  liveShareReason,
+  memberLabel,
+  nameWithGroup,
+  roleText,
+} from './gameText.js';
+import {
   breakView,
   canCancelRequest,
   fakeStillAllowed,
@@ -60,37 +67,6 @@ const gameStatus = (role, changes = {}) => ({
   ...changes,
 });
 
-test('hunter live shares follow the current account, member, controller and server-clock deadline', () => {
-  const hunter = user();
-  const always = { memberId: 11, name: 'Player 1' };
-  const timed = { memberId: 12, name: 'Player 2', endsAt: '2026-11-10T10:00:00Z' };
-  const now = Date.parse(timed.endsAt) - 5000;
-  const game = {
-    key: gameAccountKey(hunter),
-    offsetMs: 3000,
-    status: gameStatus('hunter', {
-      status: {
-        liveShares: [always, timed, { ...timed, endsAt: 'invalid' }, { ...always, memberId: 0 }],
-      },
-    }),
-  };
-
-  assert.deepEqual(activeHunterLiveShares(game, hunter, now), [always, timed]);
-  assert.deepEqual(activeHunterLiveShares(game, hunter, now + 2000), [always]);
-  assert.deepEqual(
-    activeHunterLiveShares({ ...game, status: { ...game.status, role: 'spectator' } }, hunter, now),
-    [],
-  );
-  assert.deepEqual(activeHunterLiveShares(game, user({ id: 8 }), now), []);
-  assert.deepEqual(
-    activeHunterLiveShares({ ...game, error: 'timetable unavailable' }, hunter, now),
-    [always, timed],
-  );
-  assert.deepEqual(activeHunterLiveShares({ ...game, statusError: 'offline' }, hunter, now), []);
-  const inactive = { ...game, status: { ...game.status, running: false } };
-  assert.deepEqual(activeHunterLiveShares(inactive, hunter, now), []);
-  assert.deepEqual(activeHunterLiveShares({ ...game, status: null }, hunter, now), []);
-});
 const at = (iso) => Date.parse(iso);
 
 test('the catch roster sorts each group by name and reads only explicit player and supporter status', () => {
@@ -597,20 +573,20 @@ test('hunters see every participant with the named speedhunt state and breaks', 
   );
 });
 
-test('names repeat across roles: lists keep both members by ID and can show the role', () => {
+test('names repeat across groups: lists keep both members by ID and can show group and number', () => {
   const now = at('2026-11-09T12:00:00Z');
   const status = {
     participants: [
-      { memberId: 22, name: 'Anna', role: 'supporter', caught: false },
-      { memberId: 21, name: 'Anna', role: 'player', caught: false },
+      { memberId: 22, name: 'Anna', role: 'supporter', number: 1, caught: false },
+      { memberId: 21, name: 'Anna', role: 'player', number: 3, caught: false },
     ],
   };
   const participants = participantsView(status, 0, now);
   assert.deepEqual(
-    participants.map((item) => [item.memberId, item.name, item.role]),
+    participants.map((item) => [item.memberId, item.name, item.role, item.number]),
     [
-      [21, 'Anna', 'player'],
-      [22, 'Anna', 'supporter'],
+      [21, 'Anna', 'player', 3],
+      [22, 'Anna', 'supporter', 1],
     ],
   );
   const pings = [21, 22].map((memberId) => ({
@@ -624,26 +600,53 @@ test('names repeat across roles: lists keep both members by ID and can show the 
       item.memberId,
       item.name,
       item.role,
+      item.number,
     ]),
     [
-      [21, 'Anna', 'player'],
-      [22, 'Anna', 'supporter'],
+      [21, 'Anna', 'player', 3],
+      [22, 'Anna', 'supporter', 1],
     ],
   );
-  const t = (key, values) =>
-    fillText(
-      {
-        gameParticipantPlayer: 'Player',
-        gameParticipantSupporter: 'Supporter',
-        gameParticipantHunter: 'Hunter',
-        gameNameWithRole: '{name} ({role})',
-      }[key],
-      values,
-    );
+  const texts = {
+    gameParticipantPlayer: 'Player',
+    gameParticipantSupporter: 'Supporter',
+    gameParticipantHunter: 'Hunter',
+    gameRoleHunters: 'hunters',
+    gameRolePlayers: 'players',
+    gameRoleSupporters: 'supporters',
+    gameNameWithRole: '{name} ({role})',
+    gameNowExposed: '{Hunters} see an approximate circle around you',
+    gameParticipants: '{Players} and {supporters}',
+  };
+  const t = gameTranslator((key) => texts[key] ?? key);
   assert.equal(roleText(t, 'hunter'), 'Hunter');
   assert.equal(roleText(t, 'spectator'), '');
-  assert.equal(nameWithRole(t, 'Anna', 'supporter'), 'Anna (Supporter)');
-  assert.equal(nameWithRole(t, 'Anna', undefined), 'Anna');
+  assert.equal(memberLabel(t, 'player', 3), 'Player 3');
+  assert.equal(nameWithGroup(t, 'Anna', 'supporter', 1), 'Anna (Supporter 1)');
+  assert.equal(nameWithGroup(t, 'Anna', 'hunter'), 'Anna (Hunter)');
+  assert.equal(nameWithGroup(t, 'Anna', undefined, 1), 'Anna');
+  assert.equal(groupPlural(t, 'hunter'), 'hunters');
+  assert.equal(t('gameNowExposed'), 'Hunters see an approximate circle around you');
+  assert.equal(t('gameParticipants'), 'Players and supporters');
+
+  // The session's group names replace the roles; a blank one does not.
+  const named = gameTranslator((key) => texts[key] ?? key, {
+    player: ' Anarchist:in ',
+    supporter: '',
+    hunter: 'Tschugger',
+    spectator: 'x',
+  });
+  assert.deepEqual(named.groups, { hunter: 'Tschugger', player: 'Anarchist:in' });
+  assert.equal(memberLabel(named, 'player', 3), 'Anarchist:in 3');
+  assert.equal(nameWithGroup(named, 'Anna', 'player', 3), 'Anna (Anarchist:in 3)');
+  assert.equal(nameWithGroup(named, 'Anna', 'supporter', 1), 'Anna (Supporter 1)');
+  assert.equal(nameWithGroup(named, 'Hugo', 'hunter'), 'Hugo (Tschugger)');
+  assert.equal(groupPlural(named, 'hunter'), 'Tschugger');
+  assert.equal(named('gameNowExposed'), 'Tschugger see an approximate circle around you');
+  assert.equal(named('gameParticipants'), 'Anarchist:in and supporters');
+  // An explicit value wins over a group name.
+  assert.equal(named('gameParticipants', { Players: 'Alle' }), 'Alle and supporters');
+  assert.deepEqual(gameGroups(null), {});
 });
 
 test('hunter speedhunt controls offer static and timed live pings', () => {

@@ -36,7 +36,7 @@ import useGameTranslation from './useGameTranslation';
 import useNow from './useNow';
 import TimetableCard from './TimetableCard';
 import SpeedhuntPingHistory from './SpeedhuntPingHistory';
-import { capitalized, nameWithRole, requestStateColors, roleText } from './gameText';
+import { capitalized, memberLabel, nameWithGroup, requestStateColors } from './gameText';
 
 const actionLabels = {
   speedhuntStaticPing: 'gameActionStaticPing',
@@ -95,9 +95,9 @@ const ParticipantRow = ({ participant, limits, actions, controls, onAction, busy
         )}
       </Stack>
       {!controls && (
-        // Spectators see names, which repeat across roles; hunters' roster labels name the group.
+        // Spectators see names, which repeat across groups; hunters' roster labels name the group.
         <Typography variant="body2" color="textSecondary">
-          {roleText(t, participant.role)}
+          {memberLabel(t, participant.role, participant.number)}
         </Typography>
       )}
       {speedhunt.running && <SpeedhuntPingHistory pings={speedhunt.pingHistory} />}
@@ -132,10 +132,11 @@ const ParticipantRow = ({ participant, limits, actions, controls, onAction, busy
   );
 };
 
-const RequestsCard = ({ requests, roles }) => {
+const RequestsCard = ({ requests, members }) => {
   const t = useGameTranslation();
-  // Spectators (roles) see names, which repeat across roles; hunters see roster labels that name the group.
-  const label = (name, role) => (roles && name ? nameWithRole(t, name, role) : name);
+  // Spectators (members) see names, which repeat across groups; hunters see roster labels that name the group.
+  const label = (name, role, number) =>
+    members && name ? nameWithGroup(t, name, role, number) : name;
   return (
     <Card variant="outlined">
       <CardContent sx={{ pb: 0 }}>
@@ -160,7 +161,11 @@ const RequestsCard = ({ requests, roles }) => {
                           {t('gameRequestBy', {
                             action: t(`gameRequestType${capitalized(request.type)}`),
                             target:
-                              label(request.targetLabel, roles?.get(request.targetMemberId)) || '',
+                              label(
+                                request.targetLabel,
+                                members?.get(request.targetMemberId)?.role,
+                                members?.get(request.targetMemberId)?.number,
+                              ) || '',
                           })}
                         </span>
                         <Chip
@@ -172,7 +177,7 @@ const RequestsCard = ({ requests, roles }) => {
                     }
                     secondary={[
                       formatClock(request.createdAt, true),
-                      label(request.requesterLabel, request.requesterRole),
+                      label(request.requesterLabel, request.requesterRole, request.requesterNumber),
                       request.message,
                     ]
                       .filter(Boolean)
@@ -309,7 +314,7 @@ const HunterGameView = ({ game, controls }) => {
       <TimetableCard pings={pings} title={t('gameHunterPings')} showNames={!controls} />
       <RequestsCard
         requests={requests.slice(0, 15)}
-        roles={controls ? null : new Map(participants.map((item) => [item.memberId, item.role]))}
+        members={controls ? null : new Map(participants.map((item) => [item.memberId, item]))}
       />
       <Dialog open={Boolean(confirming)} onClose={() => setConfirming(null)}>
         <DialogContent>

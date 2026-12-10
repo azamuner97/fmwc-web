@@ -13,7 +13,7 @@ import {
 } from '@mui/material';
 import { formatClock, formatCountdown } from './gameView';
 import useGameTranslation from './useGameTranslation';
-import { capitalized, nameWithRole, pingStateColors } from './gameText';
+import { capitalized, nameWithGroup, pingStateColors } from './gameText';
 
 // The recent past is kept short; upcoming pings come first in time order.
 const PAST_SHOWN = 5;
@@ -67,7 +67,7 @@ const TimetableCard = ({ pings, title, showNames, planned = new Set(), onPlan })
                       <span>
                         {formatClock(ping.scheduledAt)}
                         {showNames && ping.name
-                          ? ` · ${nameWithRole(t, ping.name, ping.role)}`
+                          ? ` · ${nameWithGroup(t, ping.name, ping.role, ping.number)}`
                           : ''}
                       </span>
                       {ping.state && (

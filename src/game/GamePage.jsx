@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Alert, AppBar, IconButton, Toolbar, Typography } from '@mui/material';
 import { makeStyles } from 'tss-react/mui';
 import BackIcon from '../common/components/BackIcon';
-import GameStateCard from './GameStateCard';
-import LiveShareInfo from './LiveShareInfo';
+import GameNowPanel from './GameNowPanel';
 import SpeedhuntHistoryCard from './SpeedhuntHistoryCard';
 import ParticipantGameView from './ParticipantGameView';
 import HunterGameView from './HunterGameView';
@@ -61,9 +60,8 @@ const GamePage = () => {
           {game.membership === 'none' ? (
             <Alert severity="info">{t('gameNoMembership')}</Alert>
           ) : (
-            <GameStateCard game={game} socket={socket} showSpeedhunt={holdsJokers(role)} />
+            <GameNowPanel game={game} socket={socket} membership={membership} />
           )}
-          {role === 'hunter' && <LiveShareInfo />}
           {role && gameSessionId && (
             <SpeedhuntHistoryCard
               key={JSON.stringify([membership.userId, gameSessionId, membership.memberId])}

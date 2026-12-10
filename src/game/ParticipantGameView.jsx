@@ -88,21 +88,7 @@ const BreakDetails = ({ view, availability, planned, onUse, onCancel, busy }) =>
   const t = useGameTranslation();
   return (
     <Stack spacing={1}>
-      {view.state === 'active' && (
-        <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-          <Typography>{t('gameBreakActive', { time: formatClock(view.endsAt) })}</Typography>
-          {view.remainingMs !== null && (
-            <Chip
-              color="success"
-              size="small"
-              label={t('gameBreakRemaining', { time: formatCountdown(view.remainingMs) })}
-            />
-          )}
-        </Stack>
-      )}
-      {view.state === 'ending' && (
-        <Typography>{t('gameBreakEnding', { time: formatClock(view.endsAt) })}</Typography>
-      )}
+      {/* The Now panel shows a running break with its countdown. */}
       {view.state === 'none' && <Typography>{t('gameBreakNone')}</Typography>}
       {planned.length > 0 && (
         <List dense disablePadding>

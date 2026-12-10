@@ -60,6 +60,10 @@ export const gameMembership = (user, game) => {
 
 export const selectGameMembership = (state) => gameMembership(state.session?.user, state.game);
 
+/** The session's group names ({ player, supporter, hunter }) from the member's status; null without membership. */
+export const selectGameGroups = (state) =>
+  gameMembership(state.session?.user, state.game) ? (state.game.status.groups ?? null) : null;
+
 /** The member's identity (session, member and role), from a membership or a status; null without one. */
 export const gameMemberKey = (value) =>
   positiveId(value?.gameSessionId) && positiveId(value?.memberId) && gameRoles.has(value?.role)
@@ -119,24 +123,6 @@ export const serverNow = (offsetMs, now = Date.now()) =>
 export const remainingMs = (deadline, offsetMs, now = Date.now()) => {
   const time = parseTime(deadline);
   return time === null ? null : Math.max(0, time - serverNow(offsetMs, now));
-};
-
-export const activeHunterLiveShares = (game, user, now) => {
-  if (
-    gameMembership(user, game)?.role !== 'hunter' ||
-    game.statusError ||
-    !game.status.running ||
-    !Array.isArray(game.status.status?.liveShares)
-  ) {
-    return [];
-  }
-  return game.status.status.liveShares.filter(
-    (share) =>
-      positiveId(share?.memberId) &&
-      typeof share.name === 'string' &&
-      share.name.trim() &&
-      (share.endsAt == null || remainingMs(share.endsAt, game.offsetMs, now) > 0),
-  );
 };
 
 /** An absolute time of day on this device, e.g. 14:30 (or 14:30:05 with seconds). */
@@ -423,6 +409,7 @@ export const participantsView = (status, offsetMs, now = Date.now()) =>
         memberId: item.memberId,
         name: typeof item.name === 'string' && item.name ? item.name : `#${item.memberId}`,
         role: item.role,
+        number: positiveId(item.number),
         caught: item.caught === true,
         speedhunt: {
           running: speedhunt.running === true,
@@ -576,6 +563,7 @@ export const timetableView = (
         memberId: item.memberId,
         name: participant?.name ?? null,
         role: participant?.role ?? null,
+        number: participant?.number ?? null,
         state,
         upcoming: scheduled > current,
         remainingMs: Math.max(0, scheduled - current),
