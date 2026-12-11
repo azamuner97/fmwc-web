@@ -87,8 +87,10 @@ const fullPlayerStatus = () =>
     },
     break: { active: true, startedAt: iso(-5), endsAt: iso(12) },
     plannedBreaks: [{ breakId: 9, reservationId: 19, startsAt: iso(70), state: 'planned' }],
+    // Two streams with one timer and reason: one row.
     live: [
-      { source: 'manual', audiences: ['hunters', 'players'], endsAt: iso(40), reason: 'Practice' },
+      { source: 'manual', audiences: ['hunters'], endsAt: iso(40), reason: 'Practice' },
+      { source: 'manual', audiences: ['players'], endsAt: iso(40), reason: 'Practice' },
     ],
     hunterPositions: {
       live: true,
@@ -304,11 +306,14 @@ test('a caught participant sees only that they are caught', () => {
 test('the own geofence live ping to hunters and being outside merge into one red row (PD5)', () => {
   const geofence = {
     source: 'geofence',
-    audiences: ['hunters', 'players'],
+    audiences: ['hunters'],
     endsAt: iso(10),
     reason: 'Left at the river',
   };
-  const merged = player(playerStatus({ live: [geofence], monitoring: { outsideSince: iso(-6) } }));
+  const toPlayers = { ...geofence, audiences: ['players'] };
+  const merged = player(
+    playerStatus({ live: [geofence, toPlayers], monitoring: { outsideSince: iso(-6) } }),
+  );
   assert.deepEqual(ids(merged), ['live:0']);
   assert.equal(merged.rows[0].severity, 'red');
   assert.equal(merged.rows[0].icon, 'outside');
@@ -320,7 +325,7 @@ test('the own geofence live ping to hunters and being outside merge into one red
   // During a break the ping withholds the hunters: it is no exposure, and the live ping to hunters still waits.
   const protectedPing = player(
     playerStatus({
-      live: [{ ...geofence, audiences: ['players'] }],
+      live: [toPlayers],
       monitoring: { outsideSince: iso(-6), liveAt: iso(8) },
     }),
   );
@@ -335,7 +340,14 @@ test('the own geofence live ping to hunters and being outside merge into one red
   ]);
 
   // Back inside while the geofence ping still runs: a plain own live row that names its cause.
-  const inside = player(playerStatus({ live: [{ ...geofence, reason: undefined }] }));
+  const inside = player(
+    playerStatus({
+      live: [
+        { ...geofence, reason: undefined },
+        { ...toPlayers, reason: undefined },
+      ],
+    }),
+  );
   assert.deepEqual(rendered(inside), [
     `Your live location goes to hunters and players | Until ${clock(10)} · Outside the playing field`,
   ]);
@@ -356,6 +368,96 @@ test('the own geofence live ping to hunters and being outside merge into one red
     }),
   );
   assert.deepEqual(ids(manual), ['live:0', 'outside']);
+});
+
+test('own streams with one source, timer and reason are one row; other timers stay apart', () => {
+  const stream = (audience, changes = {}) => ({
+    source: 'manual',
+    audiences: [audience],
+    endsAt: iso(20),
+    reason: 'Check',
+    ...changes,
+  });
+
+  const one = player(playerStatus({ live: [stream('hunters'), stream('players')] }));
+  assert.deepEqual(ids(one), ['live:0']);
+  assert.equal(one.rows[0].severity, 'red');
+  assert.equal(one.rows[0].deadline, iso(20));
+  assert.deepEqual(rendered(one), [
+    `Your live location goes to hunters and players | Until ${clock(20)} · Check`,
+  ]);
+
+  // Another timer, another reason or no timer: a row each, red only with the hunters.
+  const apart = player(
+    playerStatus({
+      live: [
+        stream('hunters'),
+        stream('players', { endsAt: iso(30) }),
+        stream('supporters', { endsAt: iso(30), reason: 'Photo' }),
+      ],
+    }),
+  );
+  assert.deepEqual(ids(apart), ['live:0', 'live:1', 'live:2']);
+  assert.deepEqual(rendered(apart), [
+    `Your live location goes to hunters | Until ${clock(20)} · Check`,
+    `Your live location goes to players | Until ${clock(30)} · Check`,
+    `Your live location goes to supporters | Until ${clock(30)} · Photo`,
+  ]);
+  assert.deepEqual(
+    apart.rows.map((row) => row.severity),
+    ['red', 'blue', 'blue'],
+  );
+  const untimed = player(
+    playerStatus({ live: [stream('hunters', { endsAt: undefined }), stream('players')] }),
+  );
+  assert.deepEqual(rendered(untimed), [
+    'Your live location goes to hunters | Check',
+    `Your live location goes to players | Until ${clock(20)} · Check`,
+  ]);
+
+  // The automation's geofence stream to hunters and a manual stream: the red outside row (PD5) and the manual
+  // row, whose two audiences share one timer.
+  const both = player(
+    playerStatus({
+      live: [
+        { source: 'geofence', audiences: ['hunters'] },
+        stream('players', { reason: undefined }),
+        stream('supporters', { reason: undefined }),
+      ],
+      monitoring: { outsideSince: iso(-3) },
+    }),
+  );
+  assert.deepEqual(ids(both), ['live:0', 'live:1']);
+  assert.deepEqual(
+    both.rows.map((row) => [row.severity, row.icon]),
+    [
+      ['red', 'outside'],
+      ['blue', 'live'],
+    ],
+  );
+  assert.deepEqual(rendered(both), [
+    'Outside the playing field – your live location goes to hunters | Go back in.',
+    `Your live location goes to players and supporters | Until ${clock(20)} · Manual live tracking`,
+  ]);
+});
+
+test("another participant's streams that share source and timer are one receiving row", () => {
+  const result = player(
+    playerStatus({
+      receiving: [
+        { memberId: 41, name: 'Ben', source: 'manual', endsAt: iso(45) },
+        { memberId: 41, name: 'Ben', source: 'manual', endsAt: iso(45) },
+        { memberId: 41, name: 'Ben', source: 'geofence' },
+        { memberId: 42, name: 'Carla', source: 'manual', endsAt: iso(45) },
+      ],
+    }),
+  );
+  assert.deepEqual(ids(result), ['receiving:41:0', 'receiving:42:2', 'receiving:41:1']);
+  assert.deepEqual(rendered(result), [
+    `You receive the live location of Ben (Supporter 1) | Until ${clock(45)} · Manual live tracking`,
+    `You receive the live location of Carla (Player 2) | Until ${clock(45)} · Manual live tracking`,
+    'You receive the live location of Ben (Supporter 1) | Outside the playing field',
+  ]);
 });
 
 test('hunter positions: a live relay until its deadline, a one-off relay for ten minutes (PD4)', () => {
@@ -779,6 +881,48 @@ test('spectator rows: names with roles, every live share with its audiences, mon
   );
 });
 
+test("spectators see a member's streams with one source, timer and reason as one row", () => {
+  const status = spectatorStatus();
+  const share = (memberId, name, audience, changes = {}) => ({
+    memberId,
+    name,
+    source: 'manual',
+    endsAt: iso(20),
+    reason: 'Lost',
+    audiences: [audience],
+    ...changes,
+  });
+  status.liveShares = [
+    share(12, 'Ben', 'players'),
+    share(12, 'Ben', 'supporters'),
+    share(14, 'Dora', 'hunters', { source: 'geofence', endsAt: undefined, reason: undefined }),
+    share(14, 'Dora', 'players', { endsAt: iso(10), reason: undefined }),
+    share(14, 'Dora', 'supporters', { endsAt: iso(25), reason: undefined }),
+  ];
+  const result = spectator(status, { circles: [], requests: [] });
+  const shares = result.rows.filter((row) => row.id.startsWith('share:'));
+  assert.deepEqual(
+    shares.map((row) => [row.id, row.severity]),
+    [
+      ['share:14:1', 'red'],
+      ['share:14:2', 'blue'],
+      ['share:12:0', 'blue'],
+      ['share:14:3', 'blue'],
+    ],
+  );
+  assert.deepEqual(
+    shares.map((row) => textOf(result, row.id)),
+    [
+      'Dora (Supporter 2) live to hunters | Outside the playing field',
+      `Dora (Supporter 2) live to players | Until ${clock(10)} · Manual live tracking`,
+      `Ben (Player 2) live to players and supporters | Until ${clock(20)} · Lost`,
+      `Dora (Supporter 2) live to supporters | Until ${clock(25)} · Manual live tracking`,
+    ],
+  );
+  // Dora's geofence stream to the hunters stands for her being outside (no S2 row).
+  assert.equal(byId(result, 'outside:14'), undefined);
+});
+
 test('passed deadlines show as due until the next status read replaces the row', () => {
   const status = playerStatus({
     break: { active: true, startedAt: iso(-10), endsAt: iso(1) },
@@ -939,6 +1083,22 @@ test('live shares keep valid entries; a passed deadline stays until the next sta
       liveShares: [{ ...always, audiences: ['supporters', 'hunters', 'robots'] }],
     })[0].audiences,
     ['hunters', 'supporters'],
+  );
+  // A member's streams that share source, deadline and reason merge, their audiences in the server's order.
+  assert.deepEqual(
+    liveSharesView({
+      liveShares: [
+        { ...timed, audiences: ['supporters'] },
+        { ...timed, audiences: ['hunters'] },
+        { ...timed, reason: 'y', audiences: ['players'] },
+        { ...timed, memberId: 13, audiences: ['players'] },
+      ],
+    }).map((share) => [share.memberId, share.reason, share.audiences]),
+    [
+      [12, 'x', ['hunters', 'supporters']],
+      [12, 'y', ['players']],
+      [13, 'x', ['players']],
+    ],
   );
 });
 

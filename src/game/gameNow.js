@@ -76,25 +76,47 @@ export const audiencesView = (value) =>
   AUDIENCES.filter((audience) => list(value).includes(audience));
 
 /**
- * The live shares of a hunter's or spectator's status (a spectator's entries name the audiences they reach). An
- * entry whose deadline has passed stays until the next status read ends it.
+ * Live tracking is one stream per audience, so the server lists a member's streams one by one. Streams of one
+ * member that share source, deadline and reason are one row: the first keeps its place and gets the audiences of
+ * all of them.
+ */
+const mergeStreams = (entries) => {
+  const merged = new Map();
+  for (const entry of entries) {
+    const key = JSON.stringify([entry.memberId, entry.source, entry.endsAt, entry.reason]);
+    const first = merged.get(key);
+    if (!first) {
+      merged.set(key, { ...entry });
+    } else if (entry.audiences) {
+      first.audiences = audiencesView([...first.audiences, ...entry.audiences]);
+    }
+  }
+  return [...merged.values()];
+};
+
+/**
+ * The live shares of a hunter's or spectator's status (a spectator's entries name the audiences they reach), a
+ * member's streams with the same source, deadline and reason merged. An entry whose deadline has passed stays
+ * until the next status read ends it.
  */
 export const liveSharesView = (status) =>
-  list(status?.liveShares)
-    .filter(
-      (share) =>
-        positiveId(share?.memberId) &&
-        nonBlank(share.name) &&
-        (share.endsAt == null || validTime(share.endsAt)),
-    )
-    .map((share) => ({
-      memberId: share.memberId,
-      name: share.name,
-      endsAt: share.endsAt ?? null,
-      source: share.source,
-      reason: nonBlank(share.reason),
-      audiences: audiencesView(share.audiences),
-    }));
+  mergeStreams(
+    list(status?.liveShares)
+      .filter(
+        (share) =>
+          positiveId(share?.memberId) &&
+          nonBlank(share.name) &&
+          (share.endsAt == null || validTime(share.endsAt)),
+      )
+      .map((share) => ({
+        memberId: share.memberId,
+        name: share.name,
+        endsAt: share.endsAt ?? null,
+        source: share.source,
+        reason: nonBlank(share.reason),
+        audiences: audiencesView(share.audiences),
+      })),
+  );
 
 /** A monitoring row (own or a spectator's entry): outside since / live ping at, and stale or missing GPS. */
 const monitoringView = (value) => {
@@ -181,16 +203,19 @@ const participantRows = ({
     );
   }
 
-  // P3 and, merged with P5 while the own geofence live ping reaches hunters (PD5), one red row.
-  const live = list(status.live)
-    .filter((item) => OWN_LIVE_SOURCES.has(item?.source))
-    .map((item) => ({
-      source: item.source,
-      audiences: audiencesView(item.audiences),
-      endsAt: validTime(item.endsAt),
-      reason: nonBlank(item.reason),
-    }))
-    .filter((item) => item.audiences.length);
+  // P3, one row per stream group (same source, deadline and reason), and, merged with P5 while the own geofence
+  // live ping reaches hunters (PD5), one red row.
+  const live = mergeStreams(
+    list(status.live)
+      .filter((item) => OWN_LIVE_SOURCES.has(item?.source))
+      .map((item) => ({
+        source: item.source,
+        audiences: audiencesView(item.audiences),
+        endsAt: validTime(item.endsAt),
+        reason: nonBlank(item.reason),
+      }))
+      .filter((item) => item.audiences.length),
+  );
   const monitoring = monitoringView(status.monitoring);
   const merged = monitoring?.outsideSince
     ? live.findIndex((item) => item.source === 'geofence' && item.audiences.includes('hunters'))
@@ -359,19 +384,25 @@ const participantRows = ({
     }
   }
 
-  // P9
-  list(status.receiving).forEach((item, index) => {
-    const sourceId = positiveId(item?.memberId);
-    if (!sourceId || !OWN_LIVE_SOURCES.has(item.source)) return;
-    const endsAt = validTime(item.endsAt);
+  // P9: one row per stream group of another participant (same source and deadline).
+  mergeStreams(
+    list(status.receiving)
+      .filter((item) => positiveId(item?.memberId) && OWN_LIVE_SOURCES.has(item.source))
+      .map((item) => ({
+        memberId: item.memberId,
+        name: item.name,
+        source: item.source,
+        endsAt: validTime(item.endsAt),
+      })),
+  ).forEach((item, index) => {
     rows.push(
       row({
-        id: `receiving:${sourceId}:${index}`,
+        id: `receiving:${item.memberId}:${index}`,
         severity: 'blue',
         icon: 'receiving',
-        title: part('gameNowReceiving', { name: who(sourceId, item.name) }),
-        detail: [until(endsAt), valuePart({ liveReason: { source: item.source } })],
-        deadline: endsAt,
+        title: part('gameNowReceiving', { name: who(item.memberId, item.name) }),
+        detail: [until(item.endsAt), valuePart({ liveReason: { source: item.source } })],
+        deadline: item.endsAt,
       }),
     );
   });
