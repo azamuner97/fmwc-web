@@ -371,7 +371,11 @@ const reservationView = (reservation, cancellableRequestIds, runTokens = new Map
     startsAt,
     pingNumber: Number.isSafeInteger(fake.pingNumber) ? fake.pingNumber : null,
     runToken: runTokens.get(reservation?.id) ?? null,
-    durationSeconds: durationSecondsOf(reservation?.durationSeconds),
+    // A planned break's own length (API 16: an operator may change it; the reservation keeps its joker's).
+    durationSeconds:
+      startsAt !== null && durationSecondsOf(plannedBreak.durationSeconds) !== null
+        ? durationSecondsOf(plannedBreak.durationSeconds)
+        : durationSecondsOf(reservation?.durationSeconds),
     latitude: finite(fake.latitude),
     longitude: finite(fake.longitude),
     cancellable,

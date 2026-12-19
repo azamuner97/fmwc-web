@@ -626,12 +626,20 @@ test('reservations and planned breaks carry their duration', () => {
       },
       { id: 2, type: 'hunterProximity', requestId: 7, durationSeconds: 900 },
       { id: 3, type: 'hunterPositions', durationSeconds: null },
+      {
+        id: 4,
+        type: 'break',
+        armed: true,
+        durationSeconds: 600,
+        plannedBreak: { startsAt: '2026-11-09T14:30:00Z', durationSeconds: 1800 },
+      },
     ],
   });
   assert.deepEqual(
     view.map((item) => [item.id, item.type, item.durationSeconds]),
     [
       [1, 'break', 1200],
+      [4, 'break', 1800],
       [3, 'hunterPositions', null],
       [2, 'hunterProximity', 900],
     ],
