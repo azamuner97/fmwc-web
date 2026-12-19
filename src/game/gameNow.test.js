@@ -1209,6 +1209,128 @@ test('hunter proximity joker: only an explicit watching counts; missing fields s
   );
 });
 
+test('hunter proximity joker: hunters inside replace the plain row with a red row, the end stays as the countdown', () => {
+  const joker = {
+    active: true,
+    startedAt: iso(-3),
+    endsAt: iso(12),
+    radiusMeters: 250,
+    watching: true,
+  };
+  const inside = (changes) =>
+    player(playerStatus({ hunterProximity: { ...joker, huntersInside: 1, ...changes } }));
+  const named = gameTranslator(text, { hunter: 'Tschugger' });
+  const german = gameTranslator(
+    (key) => {
+      usedKeys.add(key);
+      return de[key] ?? key;
+    },
+    { hunter: 'Tschugger' },
+  );
+  const one = inside({ huntersInsideSince: iso(-7) });
+  // One row: the plain "on" row is replaced, not joined.
+  assert.deepEqual(ids(one), ['hunterProximity']);
+  assert.equal(byId(one, 'hunterProximity').severity, 'red');
+  assert.equal(byId(one, 'hunterProximity').deadline, iso(12));
+  assert.equal(byId(one, 'hunterProximity').remainingMs, 12 * 60000);
+  assert.equal(
+    nowText(named, byId(one, 'hunterProximity')).title,
+    `1 Tschugger within 250 m of you · since ${clock(-7)}`,
+  );
+  assert.equal(
+    nowText(german, byId(one, 'hunterProximity')).title,
+    `1 Tschugger im Umkreis von 250 m · seit ${clock(-7)}`,
+  );
+  // Group name for every count; the role word without one (singular and plural).
+  const two = inside({ huntersInside: 2, huntersInsideSince: iso(-1) });
+  assert.equal(
+    nowText(named, byId(two, 'hunterProximity')).title,
+    `2 Tschugger within 250 m of you · since ${clock(-1)}`,
+  );
+  assert.equal(textOf(one, 'hunterProximity'), `1 hunter within 250 m of you · since ${clock(-7)}`);
+  assert.equal(
+    textOf(two, 'hunterProximity'),
+    `2 hunters within 250 m of you · since ${clock(-1)}`,
+  );
+  // Without a start time or radius the row says what it can.
+  assert.equal(textOf(inside({}), 'hunterProximity'), '1 hunter within 250 m of you');
+  assert.equal(
+    textOf(inside({ radiusMeters: null, huntersInsideSince: iso(-7) }), 'hunterProximity'),
+    `1 hunter close to you · since ${clock(-7)}`,
+  );
+  // It sorts above other rows (a green break, an orange row).
+  const mixed = player(
+    playerStatus({
+      break: { active: true, startedAt: iso(-5), endsAt: iso(20) },
+      hunterProximity: { ...joker, huntersInside: 1 },
+    }),
+  );
+  assert.deepEqual(ids(mixed), ['hunterProximity', 'break']);
+  // 0, missing, invalid, or a joker that is not watching: the existing rows.
+  for (const changes of [
+    { huntersInside: 0 },
+    { huntersInside: undefined },
+    { huntersInside: null },
+    { huntersInside: -1 },
+    { huntersInside: '2' },
+    { watching: false, pausedReason: 'ownGps' },
+  ]) {
+    const result = player(
+      playerStatus({ hunterProximity: { ...joker, huntersInside: 1, ...changes } }),
+    );
+    assert.match(
+      textOf(result, 'hunterProximity'),
+      /^Hunters proximity on · within 250 m · until /,
+    );
+    assert.notEqual(byId(result, 'hunterProximity').severity, 'red');
+  }
+  // A caught participant sees only that they are caught.
+  const caught = player(
+    playerStatus({
+      hunterProximity: { ...joker, huntersInside: 1 },
+      participantOverview: overview.map((item) =>
+        item.memberId === 40 ? { ...item, caught: true } : item,
+      ),
+    }),
+  );
+  assert.deepEqual(ids(caught), ['caught']);
+});
+
+test('hunter proximity joker: a spectator sees how many hunters are inside, hunters see nothing', () => {
+  const list = [
+    {
+      memberId: 11,
+      endsAt: iso(14),
+      radiusMeters: 250,
+      watching: true,
+      huntersInside: 2,
+      huntersInsideSince: iso(-2),
+    },
+    { memberId: 12, endsAt: iso(9), radiusMeters: 80, watching: true, huntersInside: 0 },
+    { memberId: 13, endsAt: iso(9), radiusMeters: 80, watching: true },
+  ];
+  const result = spectator(
+    { ...spectatorStatus(), hunterProximity: list },
+    { circles: [], requests: [] },
+  );
+  assert.equal(textOf(result, 'hunterProximity:11'), 'Anna (Player 1): 2 hunters within 250 m');
+  assert.equal(byId(result, 'hunterProximity:11').severity, 'red');
+  assert.equal(byId(result, 'hunterProximity:11').remainingMs, 14 * 60000);
+  assert.equal(
+    nowText(gameTranslator(text, { hunter: 'Tschugger' }), byId(result, 'hunterProximity:11'))
+      .title,
+    'Anna (Player 1): 2 Tschugger within 250 m',
+  );
+  for (const id of ['hunterProximity:12', 'hunterProximity:13']) {
+    if (byId(result, id)) assert.match(textOf(result, id), /proximity joker on/);
+  }
+  const hunters = hunter({ ...hunterStatus(), hunterProximity: list });
+  assert.deepEqual(
+    ids(hunters).filter((id) => id.startsWith('hunterProximity')),
+    [],
+  );
+});
+
 test('hunter proximity joker: one spectator row per holder, nothing for hunters', () => {
   const list = [
     { memberId: 11, startedAt: iso(-1), endsAt: iso(14), radiusMeters: 150, watching: true },

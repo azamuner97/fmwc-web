@@ -267,9 +267,19 @@ const hunterProximityEntry = (published, offsetMs, now) => {
   const startedAt = parseTime(published.startedAt) === null ? null : published.startedAt;
   // Only an explicit true counts as watching; anything else is paused.
   const watching = published.watching === true;
+  const huntersInside =
+    Number.isSafeInteger(published.huntersInside) && published.huntersInside >= 0
+      ? published.huntersInside
+      : null;
   const base = {
     startedAt,
     radiusMeters: positiveId(published.radiusMeters),
+    // How many hunters are inside the alert radius, and since when (only while the count is above zero).
+    huntersInside,
+    huntersInsideSince:
+      huntersInside > 0 && parseTime(published.huntersInsideSince) !== null
+        ? published.huntersInsideSince
+        : null,
     watching,
     pausedReason:
       !watching && HUNTER_PROXIMITY_PAUSED_REASONS.includes(published.pausedReason)

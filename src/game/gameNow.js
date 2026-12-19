@@ -34,7 +34,7 @@ export const RELAY_ROW_MS = 10 * 60 * 1000;
 /** More participants on break than this collapse into one hunter row. */
 export const BREAK_ROW_LIMIT = 3;
 
-// grey: caught; red: positions reach hunters; orange: countdown to a consequence; green: protection; blue: info.
+// grey: caught; red: positions reach hunters, or hunters are inside the hunter proximity radius; orange: countdown to a consequence; green: protection; blue: info.
 const SEVERITY_ORDER = { grey: 0, red: 1, orange: 2, green: 3, blue: 4 };
 const AUDIENCES = ['hunters', 'players', 'supporters'];
 // The role whose group an audience is.
@@ -162,6 +162,9 @@ const PROXIMITY_PAUSED_KEYS = {
   noController: 'gameNowHunterProximityPausedNoController',
   ownGps: 'gameNowHunterProximityPausedOwnGps',
 };
+
+// A hunter proximity joker's row while hunters are inside (only while it watches and reports a count).
+const huntersInside = (view) => (view.watching && view.huntersInside > 0 ? view.huntersInside : 0);
 
 // The radius and end time of a hunter proximity joker as " · within 150 m · until 14:30" (each part only when known).
 const proximityDetails = (view) => ({
@@ -375,12 +378,32 @@ const participantRows = ({
   // P7b: the member's own hunter proximity joker, with why it is paused while it does not watch.
   const proximityJoker = hunterProximityView(status.hunterProximity, offsetMs, now);
   if (proximityJoker.state !== 'none') {
+    const inside = huntersInside(proximityJoker);
     rows.push(
       row({
         id: 'hunterProximity',
-        severity: proximityJoker.watching ? 'green' : 'orange',
+        severity: inside ? 'red' : proximityJoker.watching ? 'green' : 'orange',
         icon: 'radar',
-        title: part('gameNowHunterProximity', { details: proximityDetails(proximityJoker) }),
+        title: inside
+          ? part(
+              proximityJoker.radiusMeters
+                ? 'gameNowHunterProximityInside'
+                : 'gameNowHunterProximityInsideNear',
+              {
+                count: { hunterCount: inside },
+                radius: proximityJoker.radiusMeters,
+                details: {
+                  more: proximityJoker.huntersInsideSince
+                    ? [
+                        part('gameNowHunterProximityInsideSince', {
+                          time: clock(proximityJoker.huntersInsideSince),
+                        }),
+                      ]
+                    : [],
+                },
+              },
+            )
+          : part('gameNowHunterProximity', { details: proximityDetails(proximityJoker) }),
         detail: [proximityJoker.watching ? null : pausedProximityPart(proximityJoker.pausedReason)],
         deadline: proximityJoker.endsAt,
       }),
@@ -628,15 +651,23 @@ const sessionRows = ({
   if (spectator) {
     for (const item of hunterProximityListView(status.hunterProximity, offsetMs, now)) {
       const name = who(item.memberId);
+      const inside = huntersInside(item);
       rows.push(
         row({
           id: `hunterProximity:${item.memberId}`,
-          severity: item.watching ? 'green' : 'orange',
+          severity: inside ? 'red' : item.watching ? 'green' : 'orange',
           icon: 'radar',
-          title: part('gameNowParticipantHunterProximity', {
-            name,
-            details: proximityDetails(item),
-          }),
+          title: inside
+            ? part(
+                item.radiusMeters
+                  ? 'gameNowParticipantHunterProximityInside'
+                  : 'gameNowParticipantHunterProximityInsideNear',
+                { name, count: { hunterCount: inside }, radius: item.radiusMeters },
+              )
+            : part('gameNowParticipantHunterProximity', {
+                name,
+                details: proximityDetails(item),
+              }),
           detail: [item.watching ? null : part('gameNowParticipantHunterProximityNotWatching')],
           deadline: item.endsAt,
         }),
@@ -849,6 +880,13 @@ const valueText = (t, value) => {
       t,
       value.audiences.map((audience) => groupPlural(t, AUDIENCE_ROLES[audience])),
     );
+  }
+  if ('hunterCount' in value) {
+    const group = t.groups?.hunter;
+    if (group) return t('gameNowHunterCountNamed', { count: value.hunterCount, group });
+    return t(value.hunterCount === 1 ? 'gameNowHuntersOne' : 'gameNowHunters', {
+      count: value.hunterCount,
+    });
   }
   if ('roleCount' in value) {
     const group = t.groups?.[value.roleCount];
