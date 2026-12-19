@@ -7,12 +7,16 @@ import createSyncSignal from '../common/util/syncSignal.js';
 
 const gameRoles = new Set(['player', 'supporter', 'hunter', 'spectator']);
 
-export const JOKER_TYPES = ['hunterPositions', 'break', 'fakePing'];
+export const JOKER_TYPES = ['hunterPositions', 'hunterProximity', 'break', 'fakePing'];
 export const JOKER_REQUESTS = {
   hunterPositions: 'jokerHunterPositions',
+  hunterProximity: 'jokerHunterProximity',
   break: 'jokerBreak',
   fakePing: 'jokerFakePing',
 };
+// Jokers with a duration: the inventory holds one item per duration (API 15).
+export const TIMED_JOKER_TYPES = ['break', 'hunterProximity'];
+export const HUNTER_PROXIMITY_PAUSED_REASONS = ['gameStopped', 'noController', 'ownGps'];
 // All three uses draw from the same fake-ping inventory.
 export const FAKE_USES = ['timetable', 'speedhunt', 'runningSpeedhunt'];
 const OPEN_REQUEST_STATES = new Set(['pending', 'approved', 'executing']);
@@ -84,6 +88,25 @@ const inventoryCounts = (item) => ({
   available: count(item?.available),
   overAllocated: count(item?.overAllocated),
 });
+
+const durationSecondsOf = (value) =>
+  Number.isSafeInteger(value) && value > 0 && value <= 86400 ? value : null;
+
+/**
+ * How a joker duration is written, as a text key with its values (rendered by gameText.durationLabel):
+ * a multiple of 60 s is whole minutes (1200 gives "20 min"), under a minute is seconds ("45 s"), anything
+ * else is "m:ss min" (90 gives "1:30 min"). Null for no valid duration.
+ */
+export const jokerDurationText = (seconds) => {
+  const value = durationSecondsOf(seconds);
+  if (value === null) return null;
+  if (value < 60) return { key: 'gameDurationSeconds', values: { seconds: value } };
+  if (value % 60 === 0) return { key: 'gameDurationMinutes', values: { minutes: value / 60 } };
+  return {
+    key: 'gameDurationMinSec',
+    values: { time: `${Math.floor(value / 60)}:${pad(value % 60)}` },
+  };
+};
 
 /** The hunters' shared pool of speedhunt jokers, or null when it was not read. */
 export const speedhuntPoolView = (jokers) => {
@@ -178,16 +201,109 @@ export const connectionState = ({ socket, loaded, error, running }) => {
   return running ? 'running' : 'stopped';
 };
 
-/** The member's jokers per type; types without an inventory count as zero. */
+/**
+ * The member's jokers per type; types without an inventory count as zero. A timed joker (break, hunter
+ * proximity) comes as one item per duration: its counts are the totals over all durations and `durations`
+ * lists the items with a duration, shortest first (the item without a duration is an empty placeholder).
+ */
 export const inventoryByType = (jokers) => {
   const result = Object.fromEntries(JOKER_TYPES.map((type) => [type, inventoryCounts(null)]));
+  for (const type of TIMED_JOKER_TYPES) result[type].durations = [];
   for (const item of Array.isArray(jokers?.inventories) ? jokers.inventories : []) {
-    if (result[item?.type]) {
+    if (!result[item?.type]) continue;
+    if (!TIMED_JOKER_TYPES.includes(item.type)) {
       result[item.type] = inventoryCounts(item);
+      continue;
     }
+    const counts = inventoryCounts(item);
+    const target = result[item.type];
+    for (const name of Object.keys(counts)) target[name] += counts[name];
+    const durationSeconds = durationSecondsOf(item.durationSeconds);
+    if (durationSeconds !== null) {
+      const same = target.durations.find((entry) => entry.durationSeconds === durationSeconds);
+      if (same) {
+        for (const name of Object.keys(counts)) same[name] += counts[name];
+      } else {
+        target.durations.push({ durationSeconds, ...counts });
+      }
+    }
+  }
+  for (const type of TIMED_JOKER_TYPES) {
+    result[type].durations.sort((a, b) => a.durationSeconds - b.durationSeconds);
   }
   return result;
 };
+
+/** The durations (seconds, shortest first) of a timed joker with at least one available joker. */
+export const availableDurations = (item) =>
+  (Array.isArray(item?.durations) ? item.durations : [])
+    .filter((entry) => entry.available > 0)
+    .map((entry) => entry.durationSeconds);
+
+/**
+ * The duration a choice shows and uses: the selection while it is still among the choices (the jokers can
+ * change while a dialog is open), else the first choice; null without choices.
+ */
+export const effectiveDuration = (choices, selected) =>
+  choices.includes(selected) ? selected : (choices[0] ?? null);
+
+/**
+ * The duration a joker request names: the effective choice when the member holds several durations with
+ * available jokers, nothing when only one is possible (the server uses it) or none (no duration to send).
+ */
+export const requestedDuration = (choices, selected) =>
+  choices.length > 1 ? effectiveDuration(choices, selected) : null;
+
+/** The request that starts the hunter proximity joker now; `durationSeconds` only when the member chose one. */
+export const hunterProximityRequest = (durationSeconds = null) => {
+  const duration = durationSecondsOf(durationSeconds);
+  return duration === null
+    ? { type: JOKER_REQUESTS.hunterProximity }
+    : { type: JOKER_REQUESTS.hunterProximity, parameters: { durationSeconds: duration } };
+};
+
+const hunterProximityEntry = (published, offsetMs, now) => {
+  const endsAt = parseTime(published.endsAt);
+  const startedAt = parseTime(published.startedAt) === null ? null : published.startedAt;
+  // Only an explicit true counts as watching; anything else is paused.
+  const watching = published.watching === true;
+  const base = {
+    startedAt,
+    radiusMeters: positiveId(published.radiusMeters),
+    watching,
+    pausedReason:
+      !watching && HUNTER_PROXIMITY_PAUSED_REASONS.includes(published.pausedReason)
+        ? published.pausedReason
+        : null,
+  };
+  if (endsAt === null) return { state: 'active', ...base, endsAt: null, remainingMs: null };
+  const left = endsAt - serverNow(offsetMs, now);
+  return left > 0
+    ? { state: 'active', ...base, endsAt: published.endsAt, remainingMs: left }
+    : { state: 'ending', ...base, endsAt: published.endsAt, remainingMs: 0 };
+};
+
+/**
+ * The member's own hunter proximity joker (PlayerView.hunterProximity): none, active until its deadline with
+ * its alert radius and whether it is watching (else why it is paused), or ending once the deadline has passed
+ * while the status read last has not reported its end yet.
+ */
+export const hunterProximityView = (published, offsetMs, now = Date.now()) =>
+  !published || published.active !== true
+    ? { state: 'none' }
+    : hunterProximityEntry(published, offsetMs, now);
+
+/**
+ * A spectator's list (SpectatorView.hunterProximity): one entry per active joker, with the holder's member id
+ * (an entry without a deadline is kept, without an end time).
+ */
+export const hunterProximityListView = (published, offsetMs, now = Date.now()) =>
+  (Array.isArray(published) ? published : [])
+    .filter((item) => item && positiveId(item.memberId))
+    .map((item) => ({
+      memberId: item.memberId,
+      ...hunterProximityEntry(item, offsetMs, now),
+    }));
 
 const finite = (value) => (Number.isFinite(value) ? value : null);
 
@@ -245,6 +361,7 @@ const reservationView = (reservation, cancellableRequestIds, runTokens = new Map
     startsAt,
     pingNumber: Number.isSafeInteger(fake.pingNumber) ? fake.pingNumber : null,
     runToken: runTokens.get(reservation?.id) ?? null,
+    durationSeconds: durationSecondsOf(reservation?.durationSeconds),
     latitude: finite(fake.latitude),
     longitude: finite(fake.longitude),
     cancellable,
@@ -354,6 +471,7 @@ export const jokerAvailability = (
     now = Date.now(),
     pings = [],
     reservations = [],
+    caught = false,
   },
 ) => {
   if (!running) return { enabled: false, reason: 'stopped' };
@@ -361,6 +479,13 @@ export const jokerAvailability = (
     return { enabled: false, reason: 'open' };
   }
   if (!inventory[type]?.available) return { enabled: false, reason: 'none' };
+  if (type === 'hunterProximity') {
+    if (caught) return { enabled: false, reason: 'caught' };
+    if (hunterProximityView(status?.hunterProximity, offsetMs, now).state === 'active') {
+      return { enabled: false, reason: 'hunterProximityActive' };
+    }
+    return { enabled: true, reason: null };
+  }
   if (type === 'fakePing') {
     const uses = fakeUseAvailability({ pings, reservations, running: runningFakeChoice(status) });
     if (!Object.values(uses).some((use) => use.enabled)) {
@@ -606,6 +731,7 @@ export const plannedBreaksView = (
         state: item.state,
         reservationId: positiveId(item.reservationId),
         requestId: null,
+        durationSeconds: durationSecondsOf(item.durationSeconds),
         startsAt: item.startsAt,
         cancellable: positiveId(item.reservationId) !== null,
       }),
@@ -625,6 +751,7 @@ export const plannedBreaksView = (
         state: 'requested',
         reservationId: null,
         requestId: item.id,
+        durationSeconds: durationSecondsOf(item.parameters.durationSeconds),
         startsAt: item.parameters.startsAt,
         cancellable: cancellableRequestIds.has(item.id),
       }),
@@ -640,13 +767,22 @@ export const localDateTimeInput = (milliseconds) => {
   )}:${pad(date.getMinutes())}`;
 };
 
-/** The request for a break now, or planned from a datetime-local value (any time; a passed one starts now). */
-export const breakRequest = ({ when, time }) => {
-  if (when === 'now') return { type: JOKER_REQUESTS.break };
+/**
+ * The request for a break now, or planned from a datetime-local value (any time; a passed one starts now).
+ * `durationSeconds` is sent only when given (the member chose one of several durations).
+ */
+export const breakRequest = ({ when, time, durationSeconds = null }) => {
+  const duration = durationSecondsOf(durationSeconds);
+  const length = duration === null ? {} : { durationSeconds: duration };
+  const request = (parameters) =>
+    Object.keys(parameters).length
+      ? { type: JOKER_REQUESTS.break, parameters }
+      : { type: JOKER_REQUESTS.break };
+  if (when === 'now') return request(length);
   if (when !== 'later' || typeof time !== 'string' || !time) return null;
   const start = new Date(time);
   if (!Number.isFinite(start.getTime())) return null;
-  return { type: JOKER_REQUESTS.break, parameters: { startsAt: start.toISOString() } };
+  return request({ startsAt: start.toISOString(), ...length });
 };
 
 /** The ping numbers a speedhunt fake may name: 1 to the session's pings per speedhunt. */

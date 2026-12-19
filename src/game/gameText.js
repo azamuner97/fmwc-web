@@ -1,6 +1,6 @@
 // Display helpers shared by the Game page's views.
 
-import { fillText } from './gameView.js';
+import { fillText, jokerDurationText } from './gameView.js';
 
 export const capitalized = (value) =>
   String(value).charAt(0).toUpperCase() + String(value).slice(1);
@@ -17,6 +17,12 @@ const groupWords = [
   ['player', 'players', 'gameRolePlayers'],
   ['supporter', 'supporters', 'gameRoleSupporters'],
 ];
+
+/** A joker duration as text ("20 min", "45 s", "1:30 min"), with `t` from useGameTranslation; empty for none. */
+export const durationLabel = (t, seconds) => {
+  const text = jokerDurationText(seconds);
+  return text ? t(text.key, text.values) : '';
+};
 
 /** The group names /api/game-status reports ({ player, supporter, hunter }), trimmed; blank ones are left out. */
 export const gameGroups = (value) =>

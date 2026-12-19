@@ -12,7 +12,9 @@ import {
   List,
   ListItem,
   ListItemText,
+  MenuItem,
   Stack,
+  TextField,
   Typography,
 } from '@mui/material';
 import { useCatch } from '../reactHelper';
@@ -20,18 +22,24 @@ import fetchOrThrow from '../common/util/fetchOrThrow';
 import {
   JOKER_REQUESTS,
   JOKER_TYPES,
+  TIMED_JOKER_TYPES,
+  availableDurations,
   breakView,
   canCancelRequest,
   fakeStillAllowed,
   formatClock,
   formatCountdown,
+  effectiveDuration,
+  hunterProximityRequest,
   inventoryByType,
   isOpenRequest,
   jokerAvailability,
   ownFakeRunTokens,
+  participantOverviewView,
   plannedBreaksView,
   requestGameSync,
   requestState,
+  requestedDuration,
   reservationsView,
   runningFakeChoice,
   selectedRunningFakeChoice,
@@ -45,11 +53,12 @@ import TimetableCard from './TimetableCard';
 import ParticipantOverviewCard from './ParticipantOverviewCard';
 import FakePlanDialog from './FakePlanDialog';
 import BreakPlanDialog from './BreakPlanDialog';
-import { capitalized, requestStateColors } from './gameText';
+import { capitalized, durationLabel, requestStateColors } from './gameText';
 import { ownTrackerId } from '../main/gameMap';
 
 const jokerLabels = {
   hunterPositions: 'gameJokerHunterPositions',
+  hunterProximity: 'gameJokerHunterProximity',
   break: 'gameJokerBreak',
   fakePing: 'gameJokerFakePing',
 };
@@ -65,10 +74,13 @@ const reasonTexts = {
   noFakeUse: 'gameReasonNoFakeUse',
   noRunningHunt: 'gameReasonNoRunningHunt',
   runningFakePlanned: 'gameReasonRunningFakePlanned',
+  caught: 'gameReasonCaught',
+  hunterProximityActive: 'gameReasonHunterProximityActive',
 };
 
 const actionLabels = {
   hunterPositions: 'gameJokerUse',
+  hunterProximity: 'gameJokerUse',
   fakePing: 'gameFakePlan',
 };
 
@@ -76,6 +88,9 @@ const coordinate = (item) =>
   item.latitude !== null && item.longitude !== null
     ? `${item.latitude.toFixed(5)}, ${item.longitude.toFixed(5)}`
     : null;
+
+// "20 min" or "1:30 min"; null for no duration.
+const durationText = (t, seconds) => durationLabel(t, seconds) || null;
 
 const post = (url, body) =>
   fetchOrThrow(url, {
@@ -113,6 +128,7 @@ const BreakDetails = ({ view, availability, planned, onUse, onCancel, busy }) =>
                 secondary={
                   [
                     item.kind === 'held' ? t('gameReservationHeldState') : null,
+                    durationText(t, item.durationSeconds),
                     !item.due && item.remainingMs !== null
                       ? t('gameBreakStartsIn', { time: formatCountdown(item.remainingMs) })
                       : null,
@@ -170,6 +186,16 @@ const JokersCard = ({
               reserved: item.reserved,
               used: item.used,
             }),
+            TIMED_JOKER_TYPES.includes(type) && item.durations.length
+              ? item.durations
+                  .map((entry) =>
+                    t('gameJokerDurationItem', {
+                      duration: durationLabel(t, entry.durationSeconds),
+                      available: entry.available,
+                    }),
+                  )
+                  .join(', ')
+              : null,
             item.overAllocated ? t('gameJokerOver', { count: item.overAllocated }) : null,
             usable && !availability[type].enabled
               ? t(reasonTexts[availability[type].reason])
@@ -279,7 +305,11 @@ const ReservationsCard = ({ reservations, onCancel, busy }) => {
                       <Chip size="small" color={color} label={t(label)} />
                     </Stack>
                   }
-                  secondary={coordinate(item)}
+                  secondary={
+                    [coordinate(item), durationText(t, item.durationSeconds)]
+                      .filter(Boolean)
+                      .join(' · ') || null
+                  }
                   sx={item.cancellable ? { pr: 10 } : undefined}
                 />
               </ListItem>
@@ -306,7 +336,11 @@ const RequestsCard = ({ requests, memberId, onCancel, busy }) => {
         <List dense>
           {requests.map((request, index) => {
             const state = requestState(request);
-            const details = [formatClock(request.createdAt, true), request.message]
+            const details = [
+              formatClock(request.createdAt, true),
+              durationText(t, request.parameters?.durationSeconds),
+              request.message,
+            ]
               .filter(Boolean)
               .join(' · ');
             const cancellable = canCancelRequest(request, memberId);
@@ -368,6 +402,7 @@ const ParticipantGameView = ({ game, membership }) => {
   const ownPosition = useSelector((state) => state.session.positions[ownDeviceId]);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(null);
+  const [confirmDuration, setConfirmDuration] = useState(null);
   const [planning, setPlanning] = useState(null);
   const [breakPlanning, setBreakPlanning] = useState(false);
 
@@ -418,6 +453,9 @@ const ParticipantGameView = ({ game, membership }) => {
       .map((item) => item.parameters.entryId)
       .concat(reservations.filter((item) => item.use === 'timetable').map((item) => item.entryId)),
   );
+  const caught = participantOverviewView(status).some(
+    (item) => item.memberId === membership.memberId && item.caught,
+  );
   const availability = Object.fromEntries(
     JOKER_TYPES.map((type) => [
       type,
@@ -430,9 +468,12 @@ const ParticipantGameView = ({ game, membership }) => {
         now,
         pings,
         reservations,
+        caught,
       }),
     ]),
   );
+  const breakDurations = availableDurations(inventory.break);
+  const proximityDurations = availableDurations(inventory.hunterProximity);
 
   const run = useCatch(async (action) => {
     setBusy(true);
@@ -447,7 +488,14 @@ const ParticipantGameView = ({ game, membership }) => {
   const confirmUse = () => {
     const type = confirming;
     setConfirming(null);
-    run(() => post('/api/game-requests', { type: JOKER_REQUESTS[type] }));
+    run(() =>
+      post(
+        '/api/game-requests',
+        type === 'hunterProximity'
+          ? hunterProximityRequest(requestedDuration(proximityDurations, confirmDuration))
+          : { type: JOKER_REQUESTS[type] },
+      ),
+    );
   };
 
   const fakeUses = availability.fakePing.uses;
@@ -457,7 +505,11 @@ const ParticipantGameView = ({ game, membership }) => {
     } else if (type === 'fakePing') {
       const kind = Object.keys(fakeUses).find((use) => fakeUses[use].enabled);
       setPlanning({ kind, runToken: runningFakeChoice(status)?.runToken });
-    } else setConfirming(type);
+    } else {
+      // The duration choice opens on the shortest available one.
+      setConfirmDuration(type === 'hunterProximity' ? (proximityDurations[0] ?? null) : null);
+      setConfirming(type);
+    }
   };
 
   const plan = (request) => {
@@ -528,6 +580,7 @@ const ParticipantGameView = ({ game, membership }) => {
       {breakPlanning && (
         <BreakPlanDialog
           available={inventory.break.available}
+          durations={breakDurations}
           nowAvailability={availability.break.now ?? availability.break}
           reasonText={(reason) => t(reasonTexts[reason])}
           serverNowMs={serverNow(game.offsetMs, now)}
@@ -560,6 +613,27 @@ const ParticipantGameView = ({ game, membership }) => {
               joker: t(jokerLabels[confirming]),
               available: inventory[confirming].available,
             })}
+          {confirming === 'hunterProximity' && (
+            <Stack spacing={2} sx={{ mt: 2 }}>
+              <Typography variant="body2" color="textSecondary">
+                {t('gameJokerHunterProximityHint')}
+              </Typography>
+              {proximityDurations.length > 1 && (
+                <TextField
+                  select
+                  label={t('gameJokerDuration')}
+                  value={effectiveDuration(proximityDurations, confirmDuration) ?? ''}
+                  onChange={(event) => setConfirmDuration(event.target.value)}
+                >
+                  {proximityDurations.map((seconds) => (
+                    <MenuItem key={seconds} value={seconds}>
+                      {durationText(t, seconds)}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            </Stack>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setConfirming(null)}>{t('gameDismiss')}</Button>

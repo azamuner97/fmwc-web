@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
+  durationLabel,
   gameGroups,
   gameTranslator,
   groupPlural,
@@ -10,6 +12,7 @@ import {
   roleText,
 } from './gameText.js';
 import {
+  availableDurations,
   breakView,
   canCancelRequest,
   fakeStillAllowed,
@@ -18,15 +21,20 @@ import {
   breakRequest,
   fakeRequest,
   fakeUseAvailability,
+  effectiveDuration,
   fillText,
   formatCountdown,
   gameAccountKey,
   gameMemberKey,
   gameMembership,
   holdsJokers,
+  hunterProximityListView,
+  hunterProximityRequest,
+  hunterProximityView,
   inventoryByType,
   isGameInvalidation,
   jokerAvailability,
+  jokerDurationText,
   listenGameSync,
   localDateTimeInput,
   ownFakeRunTokens,
@@ -35,6 +43,7 @@ import {
   plannedBreaksView,
   remainingMs,
   requestGameSync,
+  requestedDuration,
   requestState,
   readsJokers,
   reservationsView,
@@ -480,6 +489,299 @@ test('planned breaks: from the status and open requests, cancellable while held 
   assert.equal(breakRequest({ when: 'later', time: '' }), null);
   assert.equal(breakRequest({ when: 'later', time: 'soon' }), null);
   assert.match(localDateTimeInput(now), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+});
+
+test('durations: whole minutes, seconds under a minute, else m:ss', () => {
+  const written = (seconds) => {
+    const text = jokerDurationText(seconds);
+    return text ? [text.key, ...Object.values(text.values)] : null;
+  };
+  assert.deepEqual(written(1200), ['gameDurationMinutes', 20]);
+  assert.deepEqual(written(60), ['gameDurationMinutes', 1]);
+  assert.deepEqual(written(86400), ['gameDurationMinutes', 1440]);
+  assert.deepEqual(written(1), ['gameDurationSeconds', 1]);
+  assert.deepEqual(written(45), ['gameDurationSeconds', 45]);
+  assert.deepEqual(written(59), ['gameDurationSeconds', 59]);
+  assert.deepEqual(written(90), ['gameDurationMinSec', '1:30']);
+  assert.deepEqual(written(61), ['gameDurationMinSec', '1:01']);
+  assert.deepEqual(written(3661), ['gameDurationMinSec', '61:01']);
+  for (const bad of [0, -60, null, undefined, 'x', 86401, 1.5]) assert.equal(written(bad), null);
+});
+
+test('duration labels exist in English and German with the same placeholders', () => {
+  const locale = (name) =>
+    JSON.parse(readFileSync(new URL(`../resources/l10n/${name}.json`, import.meta.url), 'utf8'));
+  const en = locale('en');
+  const de = locale('de');
+  const label = (texts) => gameTranslator((key) => texts[key] ?? key);
+  assert.equal(durationLabel(label(en), 1200), '20 min');
+  assert.equal(durationLabel(label(en), 45), '45 s');
+  assert.equal(durationLabel(label(en), 90), '1:30 min');
+  assert.equal(durationLabel(label(de), 90), '1:30 Min.');
+  assert.equal(durationLabel(label(en), 0), '');
+  for (const key of ['gameDurationMinutes', 'gameDurationSeconds', 'gameDurationMinSec']) {
+    assert.match(de[key], /\{\w+\}/);
+    assert.equal(de[key].match(/\{\w+\}/)[0], en[key].match(/\{\w+\}/)[0]);
+  }
+  assert.equal(
+    label(en)('gameJokerDurationItem', { duration: '20 min', available: 2 }),
+    '20 min ×2',
+  );
+});
+
+test('timed jokers come as one inventory item per duration, totalled and sorted', () => {
+  const inventory = inventoryByType({
+    inventories: [
+      { type: 'break', durationSeconds: 1200, granted: 2, used: 0, reserved: 0, available: 2 },
+      { type: 'break', durationSeconds: 600, granted: 1, used: 1, reserved: 0, available: 0 },
+      { type: 'break', durationSeconds: 1800, granted: 1, used: 0, reserved: 1, available: 0 },
+      { type: 'hunterProximity', durationSeconds: null, granted: 0, available: 0 },
+      { type: 'hunterPositions', durationSeconds: null, granted: 1, available: 1 },
+    ],
+  });
+  assert.deepEqual(
+    inventory.break.durations.map((item) => [item.durationSeconds, item.available]),
+    [
+      [600, 0],
+      [1200, 2],
+      [1800, 0],
+    ],
+  );
+  assert.equal(inventory.break.granted, 4);
+  assert.equal(inventory.break.available, 2);
+  assert.equal(inventory.break.reserved, 1);
+  assert.equal(inventory.break.used, 1);
+  assert.deepEqual(availableDurations(inventory.break), [1200]);
+  assert.deepEqual(
+    availableDurations({
+      durations: [
+        { durationSeconds: 300, available: 0 },
+        { durationSeconds: 600, available: 1 },
+      ],
+    }),
+    [600],
+    'a duration without an available joker is not offered',
+  );
+  // The empty item of a timed joker adds no duration; untimed jokers have none.
+  assert.deepEqual(inventory.hunterProximity.durations, []);
+  assert.equal(inventory.hunterProximity.available, 0);
+  assert.equal(inventory.hunterPositions.available, 1);
+  assert.equal(inventory.hunterPositions.durations, undefined);
+  assert.deepEqual(availableDurations(inventoryByType(null).break), []);
+  const many = inventoryByType({
+    inventories: [
+      { type: 'hunterProximity', durationSeconds: 900, available: 1 },
+      { type: 'hunterProximity', durationSeconds: 300, available: 3 },
+    ],
+  });
+  assert.deepEqual(availableDurations(many.hunterProximity), [300, 900]);
+  assert.equal(many.hunterProximity.available, 4);
+});
+
+test('a duration is sent only when the member chose one of several', () => {
+  assert.equal(requestedDuration([], 600), null);
+  assert.equal(requestedDuration([600], 600), null, 'the server uses the only duration');
+  assert.equal(requestedDuration([600, 1200], 1200), 1200);
+  // A selection that has disappeared from the choices falls back to the first one.
+  assert.equal(effectiveDuration([600, 1200], 1200), 1200);
+  assert.equal(effectiveDuration([600, 1200], 900), 600);
+  assert.equal(effectiveDuration([600, 1200], null), 600);
+  assert.equal(effectiveDuration([], 600), null);
+  assert.equal(requestedDuration([600, 1200], 900), 600, 'the stale choice is replaced');
+  assert.equal(requestedDuration([600, 1200], null), 600);
+  assert.deepEqual(breakRequest({ when: 'now', durationSeconds: 600 }), {
+    type: 'jokerBreak',
+    parameters: { durationSeconds: 600 },
+  });
+  assert.deepEqual(breakRequest({ when: 'now', durationSeconds: null }), { type: 'jokerBreak' });
+  const later = breakRequest({
+    when: 'later',
+    time: localDateTimeInput(Date.parse('2026-11-09T12:00:00Z')),
+    durationSeconds: 1200,
+  });
+  assert.equal(later.type, 'jokerBreak');
+  assert.equal(later.parameters.durationSeconds, 1200);
+  assert.equal(
+    later.parameters.startsAt,
+    new Date(localDateTimeInput(Date.parse('2026-11-09T12:00:00Z'))).toISOString(),
+  );
+  assert.deepEqual(Object.keys(later.parameters).sort(), ['durationSeconds', 'startsAt']);
+  assert.deepEqual(hunterProximityRequest(), { type: 'jokerHunterProximity' });
+  assert.deepEqual(hunterProximityRequest(900), {
+    type: 'jokerHunterProximity',
+    parameters: { durationSeconds: 900 },
+  });
+  assert.deepEqual(hunterProximityRequest(0), { type: 'jokerHunterProximity' });
+});
+
+test('reservations and planned breaks carry their duration', () => {
+  const view = reservationsView({
+    reservations: [
+      {
+        id: 1,
+        type: 'break',
+        armed: true,
+        durationSeconds: 1200,
+        plannedBreak: { startsAt: '2026-11-09T12:30:00Z' },
+      },
+      { id: 2, type: 'hunterProximity', requestId: 7, durationSeconds: 900 },
+      { id: 3, type: 'hunterPositions', durationSeconds: null },
+    ],
+  });
+  assert.deepEqual(
+    view.map((item) => [item.id, item.type, item.durationSeconds]),
+    [
+      [1, 'break', 1200],
+      [3, 'hunterPositions', null],
+      [2, 'hunterProximity', 900],
+    ],
+  );
+  const held = plannedBreaksView(
+    {},
+    [
+      {
+        id: 5,
+        type: 'jokerBreak',
+        status: 'pending',
+        parameters: { startsAt: '2026-11-09T13:00:00Z', durationSeconds: 600 },
+      },
+    ],
+    0,
+    Date.parse('2026-11-09T12:00:00Z'),
+  );
+  assert.equal(held[0].durationSeconds, 600);
+});
+
+test('hunter proximity view: none, active, paused and ending', () => {
+  const now = Date.parse('2026-12-09T14:00:00Z');
+  assert.deepEqual(hunterProximityView(undefined, 0, now), { state: 'none' });
+  assert.deepEqual(hunterProximityView({ active: false }, 0, now), { state: 'none' });
+  const active = hunterProximityView(
+    {
+      active: true,
+      startedAt: '2026-12-09T13:50:00Z',
+      endsAt: '2026-12-09T14:10:00Z',
+      radiusMeters: 150,
+      watching: true,
+    },
+    0,
+    now,
+  );
+  assert.equal(active.state, 'active');
+  assert.equal(active.remainingMs, 600000);
+  assert.equal(active.radiusMeters, 150);
+  assert.equal(active.watching, true);
+  assert.equal(active.pausedReason, null);
+  const paused = hunterProximityView(
+    {
+      active: true,
+      endsAt: '2026-12-09T14:10:00Z',
+      radiusMeters: 150,
+      watching: false,
+      pausedReason: 'ownGps',
+    },
+    0,
+    now,
+  );
+  assert.equal(paused.watching, false);
+  assert.equal(paused.pausedReason, 'ownGps');
+  assert.equal(
+    hunterProximityView(
+      { active: true, endsAt: '2026-12-09T14:10:00Z', watching: false, pausedReason: 'x' },
+      0,
+      now,
+    ).pausedReason,
+    null,
+  );
+  // Only an explicit true is watching.
+  for (const watching of [undefined, null, 'true', 1]) {
+    const view = hunterProximityView(
+      { active: true, endsAt: '2026-12-09T14:10:00Z', watching, pausedReason: 'ownGps' },
+      0,
+      now,
+    );
+    assert.equal(view.watching, false);
+    assert.equal(view.pausedReason, 'ownGps');
+  }
+  // Active without an end time stays active, without a countdown.
+  const open = hunterProximityView({ active: true, watching: true, radiusMeters: 90 }, 0, now);
+  assert.equal(open.state, 'active');
+  assert.equal(open.endsAt, null);
+  assert.equal(open.remainingMs, null);
+  // The server's clock ahead of the device ends it earlier.
+  assert.equal(
+    hunterProximityView(
+      { active: true, endsAt: '2026-12-09T14:10:00Z', watching: true },
+      600000,
+      now,
+    ).state,
+    'ending',
+  );
+  const list = hunterProximityListView(
+    [
+      {
+        memberId: 12,
+        startedAt: '2026-12-09T13:55:00Z',
+        endsAt: '2026-12-09T14:05:00Z',
+        radiusMeters: 80,
+        watching: false,
+      },
+      { memberId: 0, endsAt: '2026-12-09T14:05:00Z' },
+      { memberId: 13, watching: true },
+    ],
+    0,
+    now,
+  );
+  assert.deepEqual(
+    list.map((item) => [item.memberId, item.state, item.radiusMeters, item.watching]),
+    [
+      [12, 'active', 80, false],
+      [13, 'active', null, true],
+    ],
+  );
+  assert.deepEqual(hunterProximityListView(undefined, 0, now), []);
+});
+
+test('hunter proximity joker availability: none, open request, already on, caught, stopped', () => {
+  const inventory = inventoryByType({
+    inventories: [{ type: 'hunterProximity', durationSeconds: 900, available: 1 }],
+  });
+  const base = { inventory, requests: [], status: {}, running: true, offsetMs: 0, now: 0 };
+  assert.deepEqual(jokerAvailability('hunterProximity', base), { enabled: true, reason: null });
+  assert.equal(jokerAvailability('hunterProximity', { ...base, running: false }).reason, 'stopped');
+  assert.equal(
+    jokerAvailability('hunterProximity', {
+      ...base,
+      requests: [{ type: 'jokerHunterProximity', status: 'approved' }],
+    }).reason,
+    'open',
+  );
+  assert.equal(
+    jokerAvailability('hunterProximity', {
+      ...base,
+      inventory: inventoryByType({
+        inventories: [{ type: 'hunterProximity', durationSeconds: null }],
+      }),
+    }).reason,
+    'none',
+  );
+  assert.equal(jokerAvailability('hunterProximity', { ...base, caught: true }).reason, 'caught');
+  assert.equal(
+    jokerAvailability('hunterProximity', {
+      ...base,
+      status: { hunterProximity: { active: true, endsAt: '2026-12-09T14:10:00Z', watching: true } },
+      now: Date.parse('2026-12-09T14:00:00Z'),
+    }).reason,
+    'hunterProximityActive',
+  );
+  // An inactive status or a break request does not block it.
+  assert.ok(
+    jokerAvailability('hunterProximity', {
+      ...base,
+      status: { hunterProximity: { active: false } },
+      requests: [{ type: 'jokerBreak', status: 'pending' }],
+    }).enabled,
+  );
 });
 
 test('answers are validated and texts filled', () => {

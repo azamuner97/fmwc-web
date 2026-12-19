@@ -155,6 +155,20 @@ test('live tracking types use the same strict member audience', () => {
     assert.equal(isValidGameAlert({ ...targeted, sourceMemberId: 0 }), false);
   }
 });
+test('hunter proximity alerts are personal to a player or supporter and never reach hunters or spectators', () => {
+  for (const type of ['hunterProximityEnter', 'hunterProximityClear']) {
+    const targeted = alert({ type, audience: 'user', recipientMemberId: 40, sourceMemberId: 40 });
+    assert.ok(isValidGameAlert(targeted));
+    assert.ok(canReceiveGameAlert(targeted, member('player')));
+    assert.ok(canReceiveGameAlert(targeted, member('supporter')));
+    assert.equal(canReceiveGameAlert(targeted, member('hunter')), false);
+    assert.equal(canReceiveGameAlert(targeted, member('spectator')), false);
+    assert.equal(canReceiveGameAlert(targeted, member('player', 3, 41)), false);
+    assert.equal(isValidGameAlert(alert({ type })), false);
+    assert.equal(isValidGameAlert(alert({ type, audience: 'hunters' })), false);
+    assert.equal(isValidGameAlert({ ...targeted, sourceMemberId: 41 }), false);
+  }
+});
 test('archive validation has no expiry, while live alerts expire after 15 minutes', () => {
   assert.equal(
     isFreshGameAlert(alert({ occurredAt: new Date(now - 900001).toISOString() }), now),

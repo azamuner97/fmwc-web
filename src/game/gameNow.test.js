@@ -1102,6 +1102,145 @@ test('live shares keep valid entries; a passed deadline stays until the next sta
   );
 });
 
+test('hunter proximity joker: an active row with radius and deadline, paused by reason (players, supporters)', () => {
+  const active = {
+    active: true,
+    startedAt: iso(-3),
+    endsAt: iso(12),
+    radiusMeters: 150,
+    watching: true,
+  };
+  for (const role of ['player', 'supporter']) {
+    const result = nowRows({
+      role,
+      memberId: 40,
+      status: playerStatus({ hunterProximity: active }),
+      running: true,
+      offsetMs: 0,
+      now: NOW,
+    });
+    assert.deepEqual(ids(result), ['hunterProximity']);
+    assert.equal(
+      textOf(result, 'hunterProximity'),
+      `Hunters proximity on · within 150 m · until ${clock(12)}`,
+    );
+    assert.equal(byId(result, 'hunterProximity').severity, 'green');
+    assert.equal(byId(result, 'hunterProximity').icon, 'radar');
+    assert.equal(byId(result, 'hunterProximity').deadline, iso(12));
+    assert.equal(byId(result, 'hunterProximity').remainingMs, 12 * 60000);
+  }
+  for (const [pausedReason, detail] of [
+    ['gameStopped', 'Paused: the game is stopped'],
+    ['noController', 'Paused: game control is offline'],
+    ['ownGps', 'Paused: your GPS'],
+    ['unknown', 'Paused'],
+  ]) {
+    const result = player(
+      playerStatus({ hunterProximity: { ...active, watching: false, pausedReason } }),
+    );
+    assert.equal(
+      textOf(result, 'hunterProximity'),
+      `Hunters proximity on · within 150 m · until ${clock(12)} | ${detail}`,
+    );
+    assert.equal(byId(result, 'hunterProximity').severity, 'orange');
+  }
+  // The group name fills the placeholder; an inactive joker and a missing field show nothing.
+  const named = gameTranslator(text, { hunter: 'Tschugger' });
+  assert.equal(
+    nowText(named, byId(player(playerStatus({ hunterProximity: active })), 'hunterProximity'))
+      .title,
+    `Tschugger proximity on · within 150 m · until ${clock(12)}`,
+  );
+  assert.deepEqual(ids(player(playerStatus({ hunterProximity: { active: false } }))), []);
+  assert.deepEqual(ids(player(playerStatus())), []);
+  // A deadline that passed before the status read ends it: the row shows as due.
+  const ending = player(playerStatus({ hunterProximity: { ...active, endsAt: iso(-1) } }));
+  assert.equal(byId(ending, 'hunterProximity').remainingMs, 0);
+  // A caught participant sees only that they are caught.
+  const caught = player(
+    playerStatus({
+      hunterProximity: active,
+      participantOverview: overview.map((item) =>
+        item.memberId === 40 ? { ...item, caught: true } : item,
+      ),
+    }),
+  );
+  assert.deepEqual(ids(caught), ['caught']);
+});
+
+test('hunter proximity joker: only an explicit watching counts; missing fields still show a row', () => {
+  const base = { active: true, endsAt: iso(12), radiusMeters: 150 };
+  // watching missing: paused, with the generic text
+  const missing = player(playerStatus({ hunterProximity: base }));
+  assert.equal(byId(missing, 'hunterProximity').severity, 'orange');
+  assert.equal(
+    textOf(missing, 'hunterProximity'),
+    `Hunters proximity on · within 150 m · until ${clock(12)} | Paused`,
+  );
+  // watching not exactly true, and an unknown or missing reason: generic text too
+  for (const changes of [
+    { watching: 'yes' },
+    { watching: false, pausedReason: 'somethingNew' },
+    { watching: false },
+  ]) {
+    const result = player(playerStatus({ hunterProximity: { ...base, ...changes } }));
+    assert.equal(byId(result, 'hunterProximity').severity, 'orange');
+    assert.match(textOf(result, 'hunterProximity'), / \| Paused$/);
+  }
+  // no end time: the row stays, without a time and without a countdown
+  const open = player(
+    playerStatus({ hunterProximity: { active: true, radiusMeters: 150, watching: true } }),
+  );
+  assert.equal(textOf(open, 'hunterProximity'), 'Hunters proximity on · within 150 m');
+  assert.equal(byId(open, 'hunterProximity').deadline, null);
+  assert.equal(byId(open, 'hunterProximity').remainingMs, null);
+  // neither radius nor end time
+  const bare = player(playerStatus({ hunterProximity: { active: true, watching: true } }));
+  assert.equal(textOf(bare, 'hunterProximity'), 'Hunters proximity on');
+  // spectators: a holder without an end time is listed, one that does not say it watches is not watching
+  const status = {
+    ...spectatorStatus(),
+    hunterProximity: [{ memberId: 11, radiusMeters: 60 }],
+  };
+  const result = spectator(status, { circles: [], requests: [] });
+  assert.equal(
+    textOf(result, 'hunterProximity:11'),
+    'Anna (Player 1): proximity joker on · within 60 m | Not watching',
+  );
+});
+
+test('hunter proximity joker: one spectator row per holder, nothing for hunters', () => {
+  const list = [
+    { memberId: 11, startedAt: iso(-1), endsAt: iso(14), radiusMeters: 150, watching: true },
+    { memberId: 12, startedAt: iso(-1), endsAt: iso(9), radiusMeters: 80, watching: false },
+  ];
+  const status = { ...spectatorStatus(), hunterProximity: list };
+  const result = spectator(status, { circles: [], requests: [] });
+  assert.equal(
+    textOf(result, 'hunterProximity:11'),
+    `Anna (Player 1): proximity joker on · within 150 m · until ${clock(14)}`,
+  );
+  assert.equal(
+    textOf(result, 'hunterProximity:12'),
+    `Ben (Player 2): proximity joker on · within 80 m · until ${clock(9)} | Not watching`,
+  );
+  assert.equal(byId(result, 'hunterProximity:11').severity, 'green');
+  assert.equal(byId(result, 'hunterProximity:12').severity, 'orange');
+  assert.equal(byId(result, 'hunterProximity:12').remainingMs, 9 * 60000);
+  assert.deepEqual(
+    ids(spectator({ ...spectatorStatus(), hunterProximity: [] })).filter((id) =>
+      id.startsWith('hunterProximity'),
+    ),
+    [],
+  );
+  // Hunters never get the rows, even if a status named the joker.
+  const hunters = hunter({ ...hunterStatus(), hunterProximity: list });
+  assert.deepEqual(
+    ids(hunters).filter((id) => id.startsWith('hunterProximity')),
+    [],
+  );
+});
+
 test('every text the rows use exists in English and German', () => {
   // The panel's own texts, which the rows above do not render.
   for (const key of [

@@ -6,13 +6,15 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  MenuItem,
   Radio,
   RadioGroup,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
-import { breakRequest, localDateTimeInput } from './gameView';
+import { breakRequest, effectiveDuration, localDateTimeInput, requestedDuration } from './gameView';
+import { durationLabel } from './gameText';
 import useGameTranslation from './useGameTranslation';
 
 // A planned break opens with this start, so the member only adjusts it.
@@ -20,10 +22,12 @@ const DEFAULT_LEAD_MS = 30 * 60 * 1000;
 
 /**
  * Chooses when a break starts: now, or at a planned time. There is no limit on the planned time; one that
- * has passed when the request runs starts the break at once.
+ * has passed when the request runs starts the break at once. When the member holds jokers of several durations
+ * (`durations`, seconds), they also choose the break's length; with one duration the server uses it.
  */
 const BreakPlanDialog = ({
   available,
+  durations = [],
   nowAvailability,
   reasonText,
   serverNowMs,
@@ -33,7 +37,14 @@ const BreakPlanDialog = ({
   const t = useGameTranslation();
   const [when, setWhen] = useState(nowAvailability.enabled ? 'now' : 'later');
   const [time, setTime] = useState(() => localDateTimeInput(serverNowMs + DEFAULT_LEAD_MS));
-  const request = breakRequest({ when, time });
+  const [duration, setDuration] = useState(durations[0] ?? null);
+  // The jokers can change while the dialog is open: a choice that is gone falls back to the first one.
+  const chosen = effectiveDuration(durations, duration);
+  const request = breakRequest({
+    when,
+    time,
+    durationSeconds: requestedDuration(durations, chosen),
+  });
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
@@ -61,6 +72,20 @@ const BreakPlanDialog = ({
               onChange={(event) => setTime(event.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
             />
+          )}
+          {durations.length > 1 && (
+            <TextField
+              select
+              label={t('gameJokerDuration')}
+              value={chosen}
+              onChange={(event) => setDuration(event.target.value)}
+            >
+              {durations.map((seconds) => (
+                <MenuItem key={seconds} value={seconds}>
+                  {durationLabel(t, seconds)}
+                </MenuItem>
+              ))}
+            </TextField>
           )}
           <Typography variant="caption" color="textSecondary">
             {t(when === 'later' ? 'gameBreakLaterHint' : 'gameBreakNowHint', { available })}

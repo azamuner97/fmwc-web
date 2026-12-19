@@ -7,6 +7,7 @@ import GpsOffIcon from '@mui/icons-material/GpsOff';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import LocalCafeIcon from '@mui/icons-material/LocalCafe';
 import PendingActionsIcon from '@mui/icons-material/PendingActions';
+import RadarIcon from '@mui/icons-material/Radar';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import SensorsIcon from '@mui/icons-material/Sensors';
 import ShareLocationIcon from '@mui/icons-material/ShareLocation';
@@ -59,6 +60,7 @@ const icons = {
   close: SocialDistanceIcon,
   separated: LinkOffIcon,
   break: LocalCafeIcon,
+  radar: RadarIcon,
   hunters: VisibilityIcon,
   receiving: ShareLocationIcon,
   gps: GpsOffIcon,

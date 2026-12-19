@@ -15,7 +15,12 @@ const targetedAlertTypes = new Set([
   'liveTrackingStarted',
   'liveTrackingStopped',
   'liveTrackingTargetsChanged',
+  'hunterProximityEnter',
+  'hunterProximityClear',
 ]);
+// The hunter proximity joker's alerts go to its holder, a player or supporter, never to a hunter.
+const holderOnlyAlertTypes = new Set(['hunterProximityEnter', 'hunterProximityClear']);
+const holderRoles = new Set(['player', 'supporter']);
 const liveRecipientTypes = new Set(['livePingReceived', 'livePingEnded', 'livePingTargetsChanged']);
 const liveRecipientAudiences = new Map([
   ['hunter', 'liveHunter'],
@@ -52,6 +57,7 @@ export const canReceiveGameAlert = (alert, membership) =>
         (alert.audience === 'hunters') === namedSpeedhuntRoles.has(membership.role)) ||
       (alert.audience === 'user' &&
         targetedRoles.has(membership.role) &&
+        (!holderOnlyAlertTypes.has(alert.type) || holderRoles.has(membership.role)) &&
         alert.recipientMemberId === membership.memberId &&
         alert.sourceMemberId === membership.memberId) ||
       (liveRecipientTypes.has(alert.type) &&

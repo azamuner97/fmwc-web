@@ -10,6 +10,8 @@ import {
   formatClock,
   formatCountdown,
   holdsJokers,
+  hunterProximityListView,
+  hunterProximityView,
   participantOverviewView,
   participantsView,
   plannedBreaksView,
@@ -153,6 +155,25 @@ const speedhuntPings = (count, limit) => {
   if (!count) return part('gameNowNoPing');
   return limit ? part('gameNowPingOf', { count, limit }) : part('gameNowPing', { count });
 };
+
+// Why a hunter proximity joker does not watch (PlayerView.hunterProximity.pausedReason).
+const PROXIMITY_PAUSED_KEYS = {
+  gameStopped: 'gameNowHunterProximityPausedGameStopped',
+  noController: 'gameNowHunterProximityPausedNoController',
+  ownGps: 'gameNowHunterProximityPausedOwnGps',
+};
+
+// The radius and end time of a hunter proximity joker as " · within 150 m · until 14:30" (each part only when known).
+const proximityDetails = (view) => ({
+  more: [
+    view.radiusMeters ? part('gameNowHunterProximityRadius', { radius: view.radiusMeters }) : null,
+    view.endsAt ? part('gameNowHunterProximityUntil', { time: clock(view.endsAt) }) : null,
+  ].filter(Boolean),
+});
+
+// A paused joker's own reason; a missing or unknown one is just "Paused".
+const pausedProximityPart = (reason) =>
+  part(PROXIMITY_PAUSED_KEYS[reason] ?? 'gameNowHunterProximityPaused');
 
 const positiveCount = (value) => (Number.isSafeInteger(value) && value > 0 ? value : 0);
 
@@ -347,6 +368,21 @@ const participantRows = ({
           ? part('gameNowBreakUntil', { time: clock(pause.endsAt) })
           : part('gameNowBreak'),
         deadline: pause.endsAt,
+      }),
+    );
+  }
+
+  // P7b: the member's own hunter proximity joker, with why it is paused while it does not watch.
+  const proximityJoker = hunterProximityView(status.hunterProximity, offsetMs, now);
+  if (proximityJoker.state !== 'none') {
+    rows.push(
+      row({
+        id: 'hunterProximity',
+        severity: proximityJoker.watching ? 'green' : 'orange',
+        icon: 'radar',
+        title: part('gameNowHunterProximity', { details: proximityDetails(proximityJoker) }),
+        detail: [proximityJoker.watching ? null : pausedProximityPart(proximityJoker.pausedReason)],
+        deadline: proximityJoker.endsAt,
       }),
     );
   }
@@ -588,6 +624,26 @@ const sessionRows = ({
     }
   }
 
+  // S5: one row per active hunter proximity joker (spectators only; hunters never learn of it).
+  if (spectator) {
+    for (const item of hunterProximityListView(status.hunterProximity, offsetMs, now)) {
+      const name = who(item.memberId);
+      rows.push(
+        row({
+          id: `hunterProximity:${item.memberId}`,
+          severity: item.watching ? 'green' : 'orange',
+          icon: 'radar',
+          title: part('gameNowParticipantHunterProximity', {
+            name,
+            details: proximityDetails(item),
+          }),
+          detail: [item.watching ? null : part('gameNowParticipantHunterProximityNotWatching')],
+          deadline: item.endsAt,
+        }),
+      );
+    }
+  }
+
   if (spectator) {
     // S2 (unless the geofence live share already says so) and S4
     for (const item of list(status.monitoring)) {
@@ -800,6 +856,8 @@ const valueText = (t, value) => {
     const [one, many] = COUNT_KEYS[value.roleCount];
     return t(value.count === 1 ? one : many, { count: value.count });
   }
+  // Further parts after a title, each behind " · " (none gives no text).
+  if ('more' in value) return value.more.map((item) => ` · ${partText(t, item)}`).join('');
   if ('liveReason' in value) return liveShareReason(t, value.liveReason);
   if ('text' in value) return t(value.text);
   return '';
