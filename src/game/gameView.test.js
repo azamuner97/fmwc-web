@@ -716,6 +716,20 @@ test('hunter proximity view: none, active, paused and ending', () => {
   assert.equal(open.state, 'active');
   assert.equal(open.endsAt, null);
   assert.equal(open.remainingMs, null);
+  // Whose location is old: own, hunters or both; anything else counts as nobody's.
+  for (const [outdated, expected] of [
+    ['own', 'own'],
+    ['hunters', 'hunters'],
+    ['both', 'both'],
+    ['all', null],
+    [true, null],
+    [undefined, null],
+  ]) {
+    const published = { active: true, watching: true, outdated };
+    assert.equal(hunterProximityView(published, 0, now).outdated, expected);
+    const [entry] = hunterProximityListView([{ memberId: 12, ...published }], 0, now);
+    assert.equal(entry.outdated, expected);
+  }
   // The server's clock ahead of the device ends it earlier.
   assert.equal(
     hunterProximityView(

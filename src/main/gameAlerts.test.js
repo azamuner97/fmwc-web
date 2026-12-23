@@ -145,6 +145,23 @@ test('targeted geofence exits reach only the member they are about', () => {
     assert.equal(isValidGameAlert(alert(invalid)), false);
   }
 });
+test('the silent GPS alert reaches the player, supporter or hunter it is about', () => {
+  const targeted = alert({
+    type: 'gpsSilent',
+    audience: 'user',
+    recipientMemberId: 40,
+    sourceMemberId: 40,
+  });
+  assert.ok(isValidGameAlert(targeted));
+  for (const role of ['player', 'supporter', 'hunter']) {
+    assert.ok(canReceiveGameAlert(targeted, member(role)));
+  }
+  assert.equal(canReceiveGameAlert(targeted, member('spectator')), false);
+  assert.equal(canReceiveGameAlert(targeted, member('player', 3, 41)), false);
+  assert.equal(isValidGameAlert(alert({ type: 'gpsSilent' })), false);
+  assert.equal(isValidGameAlert(alert({ type: 'gpsSilent', audience: 'hunters' })), false);
+  assert.equal(isValidGameAlert({ ...targeted, sourceMemberId: 41 }), false);
+});
 test('live tracking types use the same strict member audience', () => {
   for (const type of ['liveTrackingStarted', 'liveTrackingStopped', 'liveTrackingTargetsChanged']) {
     const targeted = alert({ type, audience: 'user', recipientMemberId: 40, sourceMemberId: 40 });

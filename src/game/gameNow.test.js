@@ -191,7 +191,7 @@ test('player rows: each state with its severity, deadline and text', () => {
   assert.equal(byId(result, 'outside').deadline, iso(3));
   assert.equal(
     textOf(result, 'gps'),
-    `No fresh GPS since ${clock(-20)} | Proximity and geofence checks are paused.`,
+    `No fresh GPS since ${clock(-20)} | Your last known location keeps counting.`,
   );
   assert.equal(
     textOf(result, 'proximity:41'),
@@ -200,7 +200,7 @@ test('player rows: each state with its severity, deadline and text', () => {
   assert.equal(byId(result, 'proximity:41').remainingMs, 2 * 60000);
   assert.equal(
     textOf(result, 'proximity:42'),
-    'Too close to Carla (Player 2) | Countdown paused with 0:45 left (no fresh GPS)',
+    'Too close to Carla (Player 2) | Countdown paused with 0:45 left',
   );
   assert.equal(byId(result, 'proximity:42').deadline, null);
   // A member the roster does not list keeps the name the episode carries.
@@ -1017,7 +1017,7 @@ test('missing or invalid fields are ignored', () => {
   );
   assert.deepEqual(rendered(result), [
     'Your live location goes to hunters | Manual live tracking',
-    'Too close to Carla (Player 2) | Countdown paused (no fresh GPS)',
+    'Too close to Carla (Player 2) | Countdown paused',
     "Too close to Ben (Supporter 1) | You can see each other's tracker.",
     'On break – protected',
     'You receive the live location of Ben (Supporter 1) | Manual live tracking',
@@ -1029,11 +1029,18 @@ test('missing or invalid fields are ignored', () => {
   assert.deepEqual(player(playerStatus({ live: 'x', proximity: {}, receiving: 7 })).rows, []);
   // A monitoring row with only a stale location and no fix time.
   assert.deepEqual(rendered(player(playerStatus({ monitoring: { location: 'stale' } }))), [
-    'No fresh GPS | Proximity and geofence checks are paused.',
+    'No fresh GPS | Your last known location keeps counting.',
   ]);
   assert.deepEqual(rendered(player(playerStatus({ monitoring: { location: 'missing' } }))), [
-    'No GPS position | Proximity and geofence checks are paused.',
+    'No GPS position | Proximity checks wait for your first location in this game.',
   ]);
+  // Its time is of a location from before the game, maybe from another day: it is not shown.
+  assert.deepEqual(
+    rendered(
+      player(playerStatus({ monitoring: { location: 'missing', lastFixAt: iso(-20 * 60) } })),
+    ),
+    ['No GPS position | Proximity checks wait for your first location in this game.'],
+  );
 
   const status = spectatorStatus();
   status.participants.push({ memberId: 'x' }, null);
@@ -1132,7 +1139,7 @@ test('hunter proximity joker: an active row with radius and deadline, paused by 
   for (const [pausedReason, detail] of [
     ['gameStopped', 'Paused: the game is stopped'],
     ['noController', 'Paused: game control is offline'],
-    ['ownGps', 'Paused: your GPS'],
+    ['ownGps', 'Paused: no location from you yet'],
     ['unknown', 'Paused'],
   ]) {
     const result = player(
@@ -1360,6 +1367,67 @@ test('hunter proximity joker: one spectator row per holder, nothing for hunters'
   assert.deepEqual(
     ids(hunters).filter((id) => id.startsWith('hunterProximity')),
     [],
+  );
+});
+
+test('the GPS row names no effect on the checks while the game is stopped', () => {
+  for (const [location, title] of [
+    ['stale', 'No fresh GPS'],
+    ['missing', 'No GPS position'],
+  ]) {
+    const result = nowRows({
+      role: 'player',
+      memberId: 40,
+      status: playerStatus({ monitoring: { location } }),
+      running: false,
+      offsetMs: 0,
+      now: NOW,
+    });
+    assert.deepEqual(rendered(result), [title]);
+  }
+});
+
+test('hunter proximity joker: old locations add a warning and the row is not green', () => {
+  const joker = { active: true, radiusMeters: 250, watching: true };
+  const german = gameTranslator((key) => de[key] ?? key, { hunter: 'Tschugger' });
+  const held = {
+    own: 'May be wrong: your last location is old',
+    hunters: 'May be wrong: not all locations of the hunters are up to date',
+    both: 'May be wrong: your last location is old and not all locations of the hunters are up to date',
+  };
+  const watched = {
+    own: 'May be wrong: the last location of Anna (Player 1) is old',
+    hunters: held.hunters,
+    both: 'May be wrong: the last location of Anna (Player 1) is old and not all locations of the hunters are up to date',
+  };
+  for (const outdated of ['own', 'hunters', 'both']) {
+    for (const huntersInside of [0, 2]) {
+      const value = { ...joker, outdated, huntersInside };
+      const severity = huntersInside ? 'red' : 'orange';
+      const holder = player(playerStatus({ hunterProximity: value }));
+      const row = byId(holder, 'hunterProximity');
+      assert.equal(row.severity, severity);
+      assert.equal(nowText(t, row).detail, held[outdated]);
+      assert.match(nowText(t, row).title, huntersInside ? /^2 hunters within/ : /proximity on/);
+      assert.doesNotMatch(nowText(german, row).detail, /\{/);
+      const seen = spectator(
+        { ...spectatorStatus(), hunterProximity: [{ memberId: 11, ...value }] },
+        { circles: [], requests: [] },
+      );
+      const entry = byId(seen, 'hunterProximity:11');
+      assert.equal(entry.severity, severity);
+      assert.equal(nowText(t, entry).detail, watched[outdated]);
+    }
+  }
+  assert.equal(
+    nowText(
+      german,
+      byId(
+        player(playerStatus({ hunterProximity: { ...joker, outdated: 'hunters' } })),
+        'hunterProximity',
+      ),
+    ).detail,
+    'Eventuell falsch: nicht alle Standorte der Tschugger sind aktuell',
   );
 });
 

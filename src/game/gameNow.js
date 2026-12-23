@@ -130,7 +130,8 @@ const monitoringView = (value) => {
     outsideSince,
     liveAt: outsideSince ? validTime(value.liveAt) : null,
     location,
-    lastFixAt: location ? validTime(value.lastFixAt) : null,
+    // A missing one can have a time too: of a location from before the game, maybe from another day.
+    lastFixAt: location === 'stale' ? validTime(value.lastFixAt) : null,
   };
 };
 
@@ -163,6 +164,19 @@ const PROXIMITY_PAUSED_KEYS = {
   ownGps: 'gameNowHunterProximityPausedOwnGps',
 };
 
+// What the warning of a joker that works with old locations says (hunterProximity.outdated): to the holder, and to
+// spectators about the holder.
+const PROXIMITY_OUTDATED_KEYS = {
+  own: 'gameNowHunterProximityOutdatedOwn',
+  hunters: 'gameNowHunterProximityOutdatedHunters',
+  both: 'gameNowHunterProximityOutdatedBoth',
+};
+const PARTICIPANT_PROXIMITY_OUTDATED_KEYS = {
+  own: 'gameNowParticipantHunterProximityOutdatedOwn',
+  hunters: 'gameNowHunterProximityOutdatedHunters',
+  both: 'gameNowParticipantHunterProximityOutdatedBoth',
+};
+
 // A hunter proximity joker's row while hunters are inside (only while it watches and reports a count).
 const huntersInside = (view) => (view.watching && view.huntersInside > 0 ? view.huntersInside : 0);
 
@@ -177,6 +191,12 @@ const proximityDetails = (view) => ({
 // A paused joker's own reason; a missing or unknown one is just "Paused".
 const pausedProximityPart = (reason) =>
   part(PROXIMITY_PAUSED_KEYS[reason] ?? 'gameNowHunterProximityPaused');
+
+// Red while hunters are inside; green only while it watches with up-to-date locations.
+const proximitySeverity = (view) => {
+  if (huntersInside(view)) return 'red';
+  return view.watching && !view.outdated ? 'green' : 'orange';
+};
 
 const positiveCount = (value) => (Number.isSafeInteger(value) && value > 0 ? value : 0);
 
@@ -304,13 +324,16 @@ const participantRows = ({
     let title = part(monitoring.location === 'stale' ? 'gameNowGpsStale' : 'gameNowGpsNone');
     if (monitoring.lastFixAt)
       title = part('gameNowGpsSince', { time: clock(monitoring.lastFixAt) });
+    // Nothing is checked while the game is stopped.
+    const effect =
+      monitoring.location === 'stale' ? 'gameNowLastLocationCounts' : 'gameNowChecksWait';
     rows.push(
       row({
         id: 'gps',
         severity: 'orange',
         icon: 'gps',
         title,
-        detail: [part('gameNowChecksPaused')],
+        detail: [running ? part(effect) : null],
       }),
     );
   }
@@ -382,7 +405,7 @@ const participantRows = ({
     rows.push(
       row({
         id: 'hunterProximity',
-        severity: inside ? 'red' : proximityJoker.watching ? 'green' : 'orange',
+        severity: proximitySeverity(proximityJoker),
         icon: 'radar',
         title: inside
           ? part(
@@ -404,7 +427,10 @@ const participantRows = ({
               },
             )
           : part('gameNowHunterProximity', { details: proximityDetails(proximityJoker) }),
-        detail: [proximityJoker.watching ? null : pausedProximityPart(proximityJoker.pausedReason)],
+        detail: [
+          proximityJoker.watching ? null : pausedProximityPart(proximityJoker.pausedReason),
+          proximityJoker.outdated ? part(PROXIMITY_OUTDATED_KEYS[proximityJoker.outdated]) : null,
+        ],
         deadline: proximityJoker.endsAt,
       }),
     );
@@ -655,7 +681,7 @@ const sessionRows = ({
       rows.push(
         row({
           id: `hunterProximity:${item.memberId}`,
-          severity: inside ? 'red' : item.watching ? 'green' : 'orange',
+          severity: proximitySeverity(item),
           icon: 'radar',
           title: inside
             ? part(
@@ -668,7 +694,12 @@ const sessionRows = ({
                 name,
                 details: proximityDetails(item),
               }),
-          detail: [item.watching ? null : part('gameNowParticipantHunterProximityNotWatching')],
+          detail: [
+            item.watching ? null : part('gameNowParticipantHunterProximityNotWatching'),
+            item.outdated
+              ? part(PARTICIPANT_PROXIMITY_OUTDATED_KEYS[item.outdated], { name })
+              : null,
+          ],
           deadline: item.endsAt,
         }),
       );

@@ -12,6 +12,7 @@ const targetedAlertTypes = new Set([
   'participantProximityExit',
   'participantProximityConsequence',
   'geofenceExit',
+  'gpsSilent',
   'liveTrackingStarted',
   'liveTrackingStopped',
   'liveTrackingTargetsChanged',

@@ -17,6 +17,8 @@ export const JOKER_REQUESTS = {
 // Jokers with a duration: the inventory holds one item per duration (API 15).
 export const TIMED_JOKER_TYPES = ['break', 'hunterProximity'];
 export const HUNTER_PROXIMITY_PAUSED_REASONS = ['gameStopped', 'noController', 'ownGps'];
+// Whose old location may make what the joker sees wrong: the holder's, some hunters', or both.
+const HUNTER_PROXIMITY_OUTDATED = ['own', 'hunters', 'both'];
 // All three uses draw from the same fake-ping inventory.
 export const FAKE_USES = ['timetable', 'speedhunt', 'runningSpeedhunt'];
 const OPEN_REQUEST_STATES = new Set(['pending', 'approved', 'executing']);
@@ -285,6 +287,7 @@ const hunterProximityEntry = (published, offsetMs, now) => {
       !watching && HUNTER_PROXIMITY_PAUSED_REASONS.includes(published.pausedReason)
         ? published.pausedReason
         : null,
+    outdated: HUNTER_PROXIMITY_OUTDATED.includes(published.outdated) ? published.outdated : null,
   };
   if (endsAt === null) return { state: 'active', ...base, endsAt: null, remainingMs: null };
   const left = endsAt - serverNow(offsetMs, now);
