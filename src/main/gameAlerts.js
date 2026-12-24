@@ -19,10 +19,16 @@ const targetedAlertTypes = new Set([
   'liveTrackingTargetsChanged',
   'hunterProximityEnter',
   'hunterProximityClear',
+  'hunterPositionsReceived',
 ]);
-// The hunter proximity joker's alerts go to its holder, a player or supporter, never to a hunter.
-const holderOnlyAlertTypes = new Set(['hunterProximityEnter', 'hunterProximityClear']);
-const holderRoles = new Set(['player', 'supporter']);
+// Alerts about hunters go to players and supporters, never to a hunter: the hunter proximity joker's to its holder,
+// a group hunter ping's to those it reached.
+const participantAlertTypes = new Set([
+  'hunterProximityEnter',
+  'hunterProximityClear',
+  'hunterPositionsReceived',
+]);
+const participantRoles = new Set(['player', 'supporter']);
 const liveRecipientTypes = new Set(['livePingReceived', 'livePingEnded', 'livePingTargetsChanged']);
 const liveRecipientAudiences = new Map([
   ['hunter', 'liveHunter'],
@@ -59,7 +65,7 @@ export const canReceiveGameAlert = (alert, membership) =>
         (alert.audience === 'hunters') === namedSpeedhuntRoles.has(membership.role)) ||
       (alert.audience === 'user' &&
         targetedRoles.has(membership.role) &&
-        (!holderOnlyAlertTypes.has(alert.type) || holderRoles.has(membership.role)) &&
+        (!participantAlertTypes.has(alert.type) || participantRoles.has(membership.role)) &&
         alert.recipientMemberId === membership.memberId &&
         alert.sourceMemberId === membership.memberId) ||
       (liveRecipientTypes.has(alert.type) &&

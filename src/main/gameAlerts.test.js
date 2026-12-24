@@ -188,8 +188,8 @@ test('live tracking types use the same strict member audience', () => {
     assert.equal(isValidGameAlert({ ...targeted, sourceMemberId: 0 }), false);
   }
 });
-test('hunter proximity alerts are personal to a player or supporter and never reach hunters or spectators', () => {
-  for (const type of ['hunterProximityEnter', 'hunterProximityClear']) {
+test('alerts about hunters are personal to a player or supporter and never reach hunters or spectators', () => {
+  for (const type of ['hunterProximityEnter', 'hunterProximityClear', 'hunterPositionsReceived']) {
     const targeted = alert({ type, audience: 'user', recipientMemberId: 40, sourceMemberId: 40 });
     assert.ok(isValidGameAlert(targeted));
     assert.ok(canReceiveGameAlert(targeted, member('player')));
