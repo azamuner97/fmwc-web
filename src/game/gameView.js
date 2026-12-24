@@ -7,9 +7,16 @@ import createSyncSignal from '../common/util/syncSignal.js';
 
 const gameRoles = new Set(['player', 'supporter', 'hunter', 'spectator']);
 
-export const JOKER_TYPES = ['hunterPositions', 'hunterProximity', 'break', 'fakePing'];
+export const JOKER_TYPES = [
+  'hunterPositions',
+  'groupHunterPing',
+  'hunterProximity',
+  'break',
+  'fakePing',
+];
 export const JOKER_REQUESTS = {
   hunterPositions: 'jokerHunterPositions',
+  groupHunterPing: 'jokerGroupHunterPing',
   hunterProximity: 'jokerHunterProximity',
   break: 'jokerBreak',
   fakePing: 'jokerFakePing',
@@ -235,6 +242,13 @@ export const inventoryByType = (jokers) => {
   }
   return result;
 };
+
+/** The jokers the member was ever given: a type they never held has nothing to show. */
+export const heldJokerTypes = (inventory) =>
+  JOKER_TYPES.filter((type) => {
+    const { available, reserved, used } = inventory[type];
+    return available + reserved + used > 0;
+  });
 
 /** The durations (seconds, shortest first) of a timed joker with at least one available joker. */
 export const availableDurations = (item) =>
@@ -496,8 +510,9 @@ export const jokerAvailability = (
     return { enabled: false, reason: 'open' };
   }
   if (!inventory[type]?.available) return { enabled: false, reason: 'none' };
+  // Whoever is out of the game uses none of their jokers.
+  if (caught) return { enabled: false, reason: 'caught' };
   if (type === 'hunterProximity') {
-    if (caught) return { enabled: false, reason: 'caught' };
     if (hunterProximityView(status?.hunterProximity, offsetMs, now).state === 'active') {
       return { enabled: false, reason: 'hunterProximityActive' };
     }
@@ -775,6 +790,30 @@ export const plannedBreaksView = (
     );
   return [...planned, ...held].sort((a, b) => parseTime(a.startsAt) - parseTime(b.startsAt));
 };
+
+/**
+ * The reservations with the plans of their breaks: a break for later that an open request still holds has its
+ * start only in the request, and a planned one is due once its start has passed.
+ */
+export const withPlannedBreaks = (reservations, plannedBreaks) =>
+  reservations.map((item) => {
+    const plan =
+      item.type === 'break' &&
+      plannedBreaks.find((entry) =>
+        entry.reservationId === null
+          ? entry.requestId !== null && entry.requestId === item.requestId
+          : entry.reservationId === item.reservationId,
+      );
+    return plan
+      ? {
+          ...item,
+          startsAt: plan.startsAt,
+          due: plan.due,
+          durationSeconds: plan.durationSeconds ?? item.durationSeconds,
+          cancellable: item.cancellable || plan.cancellable,
+        }
+      : item;
+  });
 
 /** A device-local date and time as a datetime-local input shows it, e.g. 2026-11-09T14:30. */
 export const localDateTimeInput = (milliseconds) => {

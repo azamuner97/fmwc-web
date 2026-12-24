@@ -73,6 +73,11 @@ const BreakPlanDialog = ({
               slotProps={{ inputLabel: { shrink: true } }}
             />
           )}
+          {durations.length === 1 && (
+            <Typography>
+              {t('gameJokerDuration')}: {durationLabel(t, chosen)}
+            </Typography>
+          )}
           {durations.length > 1 && (
             <TextField
               select

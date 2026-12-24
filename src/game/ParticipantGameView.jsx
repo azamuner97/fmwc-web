@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
+  Box,
   Button,
   Card,
   CardContent,
@@ -11,25 +12,28 @@ import {
   Divider,
   List,
   ListItem,
+  ListItemIcon,
   ListItemText,
   MenuItem,
+  Snackbar,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
+import { yellow } from '@mui/material/colors';
 import { useCatch } from '../reactHelper';
+import { snackBarDurationLongMs } from '../common/util/duration';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import {
   JOKER_REQUESTS,
   JOKER_TYPES,
-  TIMED_JOKER_TYPES,
   availableDurations,
   breakView,
   canCancelRequest,
   fakeStillAllowed,
   formatClock,
-  formatCountdown,
   effectiveDuration,
+  heldJokerTypes,
   hunterProximityRequest,
   inventoryByType,
   isOpenRequest,
@@ -46,6 +50,7 @@ import {
   serverNow,
   sortedRequests,
   timetableView,
+  withPlannedBreaks,
 } from './gameView';
 import useGameTranslation from './useGameTranslation';
 import useNow from './useNow';
@@ -53,11 +58,13 @@ import TimetableCard from './TimetableCard';
 import ParticipantOverviewCard from './ParticipantOverviewCard';
 import FakePlanDialog from './FakePlanDialog';
 import BreakPlanDialog from './BreakPlanDialog';
+import JokerIcon from './JokerIcon';
 import { capitalized, durationLabel, requestStateColors } from './gameText';
 import { ownTrackerId } from '../main/gameMap';
 
 const jokerLabels = {
   hunterPositions: 'gameJokerHunterPositions',
+  groupHunterPing: 'gameJokerGroupHunterPing',
   hunterProximity: 'gameJokerHunterProximity',
   break: 'gameJokerBreak',
   fakePing: 'gameJokerFakePing',
@@ -78,11 +85,28 @@ const reasonTexts = {
   hunterProximityActive: 'gameReasonHunterProximityActive',
 };
 
-const actionLabels = {
-  hunterPositions: 'gameJokerUse',
-  hunterProximity: 'gameJokerUse',
-  fakePing: 'gameFakePlan',
+// The joker of each request, for its icon.
+const requestJokers = Object.fromEntries(
+  Object.entries(JOKER_REQUESTS).map(([type, request]) => [request, type]),
+);
+
+/** What a joker used from the confirmation does; `recipients` is the session's rule for a group hunter ping. */
+const jokerHint = (t, type, recipients) => {
+  if (type === 'hunterProximity') return t('gameJokerHunterProximityHint');
+  if (type === 'hunterPositions') return t('gameJokerHunterPositionsHint');
+  return t(
+    recipients === 'bothGroups'
+      ? 'gameJokerGroupHunterPingBothHint'
+      : 'gameJokerGroupHunterPingOwnHint',
+  );
 };
+
+// A list row's joker icon.
+const RowIcon = ({ type }) => (
+  <ListItemIcon sx={{ minWidth: 36, color: 'inherit' }}>
+    <JokerIcon type={type} />
+  </ListItemIcon>
+);
 
 const coordinate = (item) =>
   item.latitude !== null && item.longitude !== null
@@ -99,146 +123,74 @@ const post = (url, body) =>
     body: JSON.stringify(body ?? {}),
   });
 
-const BreakDetails = ({ view, availability, planned, onUse, onCancel, busy }) => {
-  const t = useGameTranslation();
-  return (
-    <Stack spacing={1}>
-      {/* The Now panel shows a running break with its countdown. */}
-      {view.state === 'none' && <Typography>{t('gameBreakNone')}</Typography>}
-      {planned.length > 0 && (
-        <List dense disablePadding>
-          {planned.map((item) => (
-            <ListItem
-              key={item.id}
-              disableGutters
-              secondaryAction={
-                item.cancellable ? (
-                  <Button size="small" disabled={busy} onClick={() => onCancel(item)}>
-                    {t('gameCancel')}
-                  </Button>
-                ) : null
-              }
-            >
-              <ListItemText
-                primary={
-                  item.due
-                    ? t('gameBreakPlannedDue')
-                    : t('gameBreakPlanned', { time: formatClock(item.startsAt) })
-                }
-                secondary={
-                  [
-                    item.kind === 'held' ? t('gameReservationHeldState') : null,
-                    durationText(t, item.durationSeconds),
-                    !item.due && item.remainingMs !== null
-                      ? t('gameBreakStartsIn', { time: formatCountdown(item.remainingMs) })
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || null
-                }
-                sx={item.cancellable ? { pr: 10 } : undefined}
-              />
-            </ListItem>
-          ))}
-        </List>
-      )}
-      <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-        <Button
-          size="small"
-          variant="contained"
-          disabled={!availability.enabled || busy}
-          onClick={onUse}
-        >
-          {t('gameBreakTakeOrPlan')}
-        </Button>
-        {!availability.enabled && (
-          <Typography variant="caption" color="textSecondary">
-            {t(reasonTexts[availability.reason])}
-          </Typography>
-        )}
-      </Stack>
-    </Stack>
-  );
+// What the member has of a joker, as small cards; a count of zero has none.
+const countCards = [
+  ['available', 'gameJokerAvailable', { bgcolor: 'success.main', color: 'success.contrastText' }],
+  ['reserved', 'gameJokerReserved', { bgcolor: yellow[600], color: 'rgba(0, 0, 0, 0.87)' }],
+  ['used', 'gameJokerUsed', {}],
+];
+
+// A blocked button looks disabled but still answers a tap with the reason.
+const blockedButton = {
+  boxShadow: 'none',
+  bgcolor: 'action.disabledBackground',
+  color: 'text.disabled',
+  '&:hover, &:active': { boxShadow: 'none', bgcolor: 'action.disabledBackground' },
 };
 
-const JokersCard = ({
-  inventory,
-  availability,
-  breakStatus,
-  plannedBreaks,
-  onUse,
-  onCancelBreak,
-  busy,
-}) => {
+const JokersCard = ({ inventory, availability, onUse, busy }) => {
   const t = useGameTranslation();
+  const [blocked, setBlocked] = useState({ open: false, text: '' });
+  const types = heldJokerTypes(inventory);
+  if (!types.length) return null;
   return (
     <Card variant="outlined">
       <CardContent sx={{ pb: 0 }}>
         <Typography variant="h6">{t('gameJokers')}</Typography>
       </CardContent>
       <List dense>
-        {JOKER_TYPES.map((type) => {
-          const item = inventory[type];
-          const usable = Boolean(actionLabels[type]);
-          const secondary = [
-            t('gameJokerCounts', {
-              available: item.available,
-              reserved: item.reserved,
-              used: item.used,
-            }),
-            TIMED_JOKER_TYPES.includes(type) && item.durations.length
-              ? item.durations
-                  .map((entry) =>
-                    t('gameJokerDurationItem', {
-                      duration: durationLabel(t, entry.durationSeconds),
-                      available: entry.available,
-                    }),
-                  )
-                  .join(', ')
-              : null,
-            item.overAllocated ? t('gameJokerOver', { count: item.overAllocated }) : null,
-            usable && !availability[type].enabled
-              ? t(reasonTexts[availability[type].reason])
-              : null,
-          ]
-            .filter(Boolean)
-            .join(' · ');
+        {types.map((type) => {
+          const { enabled, reason } = availability[type];
           return (
-            <ListItem
-              key={type}
-              sx={type === 'break' ? { display: 'block' } : undefined}
-              secondaryAction={
-                usable ? (
-                  <Button
-                    size="small"
-                    variant="contained"
-                    disabled={!availability[type].enabled || busy}
-                    onClick={() => onUse(type)}
-                  >
-                    {t(actionLabels[type])}
-                  </Button>
-                ) : null
-              }
-            >
-              <ListItemText
-                primary={t(jokerLabels[type])}
-                secondary={secondary}
-                sx={usable ? { pr: 10 } : undefined}
-              />
-              {type === 'break' && (
-                <BreakDetails
-                  view={breakStatus}
-                  availability={availability.break}
-                  planned={plannedBreaks}
-                  onUse={() => onUse(type)}
-                  onCancel={onCancelBreak}
-                  busy={busy}
-                />
-              )}
+            <ListItem key={type} sx={{ gap: 1.5 }}>
+              <JokerIcon type={type} />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography variant="body2">{t(jokerLabels[type])}</Typography>
+                <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, mt: 0.5 }}>
+                  {countCards
+                    .filter(([name]) => inventory[type][name] > 0)
+                    .map(([name, label, sx]) => (
+                      <Chip
+                        key={name}
+                        size="small"
+                        label={t(label, { count: inventory[type][name] })}
+                        sx={sx}
+                      />
+                    ))}
+                </Stack>
+              </Box>
+              <Button
+                size="small"
+                variant="contained"
+                disabled={busy}
+                aria-disabled={!enabled}
+                sx={{ flexShrink: 0, ...(enabled ? {} : blockedButton) }}
+                onClick={() =>
+                  enabled ? onUse(type) : setBlocked({ open: true, text: t(reasonTexts[reason]) })
+                }
+              >
+                {t('gameJokerUse')}
+              </Button>
             </ListItem>
           );
         })}
       </List>
+      <Snackbar
+        open={blocked.open}
+        autoHideDuration={snackBarDurationLongMs}
+        onClose={() => setBlocked({ ...blocked, open: false })}
+        message={blocked.text}
+      />
     </Card>
   );
 };
@@ -253,6 +205,7 @@ const reservationText = (t, item) => {
     return t(label, { number: item.pingNumber });
   }
   if (item.type === 'break') {
+    if (item.due) return t('gameBreakPlannedDue');
     return t('gameReservationArmedBreak', { time: formatClock(item.startsAt) });
   }
   if (item.use === 'timetable') {
@@ -294,12 +247,12 @@ const ReservationsCard = ({ reservations, onCancel, busy }) => {
                   ) : null
                 }
               >
+                <RowIcon type={item.type} />
                 <ListItemText
                   primary={
                     <Stack
                       direction="row"
-                      spacing={1}
-                      sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                      sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1 }}
                     >
                       <span>{reservationText(t, item)}</span>
                       <Chip size="small" color={color} label={t(label)} />
@@ -356,12 +309,12 @@ const RequestsCard = ({ requests, memberId, onCancel, busy }) => {
                     ) : null
                   }
                 >
+                  <RowIcon type={requestJokers[request.type]} />
                   <ListItemText
                     primary={
                       <Stack
                         direction="row"
-                        spacing={1}
-                        sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                        sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1 }}
                       >
                         <span>{t(`gameRequestType${capitalized(request.type)}`)}</span>
                         <Chip
@@ -389,7 +342,7 @@ const RequestsCard = ({ requests, memberId, onCancel, busy }) => {
 };
 
 /**
- * A player's or supporter's own game: break, jokers, own timetable pings, reservations and plans
+ * A player's or supporter's own game: jokers, own timetable pings, reservations and plans
  * (fakes are planned on a map), and requests. `membership` is the member /api/game-status names.
  */
 const ParticipantGameView = ({ game, membership }) => {
@@ -413,19 +366,11 @@ const ParticipantGameView = ({ game, membership }) => {
   const cancellableRequestIds = new Set(
     requests.filter((item) => canCancelRequest(item, membership.memberId)).map((item) => item.id),
   );
-  const reservations = reservationsView(
-    game.jokers,
-    cancellableRequestIds,
-    ownFakeRunTokens(status),
+  const reservations = withPlannedBreaks(
+    reservationsView(game.jokers, cancellableRequestIds, ownFakeRunTokens(status)),
+    plannedBreaksView(status, requests, game.offsetMs, now, cancellableRequestIds),
   );
   const breakStatus = breakView(status.break, game.offsetMs, now);
-  const plannedBreaks = plannedBreaksView(
-    status,
-    requests,
-    game.offsetMs,
-    now,
-    cancellableRequestIds,
-  );
   // The member's own break marks their own pings inside it (no fake can be planned there).
   const pings = timetableView(game.timetable, {
     participants: [
@@ -545,10 +490,7 @@ const ParticipantGameView = ({ game, membership }) => {
       <JokersCard
         inventory={inventory}
         availability={availability}
-        breakStatus={breakStatus}
-        plannedBreaks={plannedBreaks}
         onUse={startJoker}
-        onCancelBreak={cancelPlan}
         busy={busy}
       />
       <TimetableCard
@@ -613,12 +555,17 @@ const ParticipantGameView = ({ game, membership }) => {
               joker: t(jokerLabels[confirming]),
               available: inventory[confirming].available,
             })}
-          {confirming === 'hunterProximity' && (
+          {confirming && (
             <Stack spacing={2} sx={{ mt: 2 }}>
               <Typography variant="body2" color="textSecondary">
-                {t('gameJokerHunterProximityHint')}
+                {jokerHint(t, confirming, game.jokers?.groupHunterPingRecipients)}
               </Typography>
-              {proximityDurations.length > 1 && (
+              {confirming === 'hunterProximity' && proximityDurations.length === 1 && (
+                <Typography variant="body2">
+                  {t('gameJokerDuration')}: {durationText(t, proximityDurations[0])}
+                </Typography>
+              )}
+              {confirming === 'hunterProximity' && proximityDurations.length > 1 && (
                 <TextField
                   select
                   label={t('gameJokerDuration')}

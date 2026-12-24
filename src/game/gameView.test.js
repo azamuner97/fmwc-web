@@ -12,6 +12,8 @@ import {
   roleText,
 } from './gameText.js';
 import {
+  JOKER_REQUESTS,
+  JOKER_TYPES,
   availableDurations,
   breakView,
   canCancelRequest,
@@ -33,6 +35,7 @@ import {
   hunterProximityView,
   inventoryByType,
   isGameInvalidation,
+  heldJokerTypes,
   jokerAvailability,
   jokerDurationText,
   listenGameSync,
@@ -58,6 +61,7 @@ import {
   timetableView,
   validGameJokers,
   validGameStatus,
+  withPlannedBreaks,
 } from './gameView.js';
 
 const user = (extra = {}) => ({ id: 7, attributes: {}, ...extra });
@@ -491,6 +495,121 @@ test('planned breaks: from the status and open requests, cancellable while held 
   assert.match(localDateTimeInput(now), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 });
 
+test('the panel lists only jokers the member was ever given', () => {
+  const inventory = inventoryByType({
+    inventories: [
+      { type: 'hunterPositions', granted: 0, used: 0, reserved: 0, available: 0 },
+      { type: 'groupHunterPing', granted: 1, used: 0, reserved: 1, available: 0 },
+      { type: 'break', durationSeconds: 600, granted: 1, used: 1, reserved: 0, available: 0 },
+      { type: 'fakePing', granted: 2, used: 0, reserved: 0, available: 2 },
+    ],
+  });
+  assert.deepEqual(heldJokerTypes(inventory), ['groupHunterPing', 'break', 'fakePing']);
+  assert.deepEqual(heldJokerTypes(inventoryByType(null)), []);
+});
+
+test('a group hunter ping needs a joker, the running game and no open request; nobody caught uses jokers', () => {
+  const base = {
+    inventory: inventoryByType({
+      inventories: [
+        { type: 'groupHunterPing', available: 1 },
+        { type: 'hunterPositions', available: 1 },
+      ],
+    }),
+    requests: [{ type: 'jokerHunterPositions', status: 'pending' }],
+    status: { break: { active: true, endsAt: '2026-11-09T12:15:00Z' } },
+    running: true,
+    offsetMs: 0,
+    now: at('2026-11-09T12:00:00Z'),
+  };
+  // The other joker's request and an own break do not block it.
+  assert.deepEqual(jokerAvailability('groupHunterPing', base), { enabled: true, reason: null });
+  const open = [{ type: 'jokerGroupHunterPing', status: 'approved' }];
+  assert.equal(jokerAvailability('groupHunterPing', { ...base, requests: open }).reason, 'open');
+  assert.equal(jokerAvailability('groupHunterPing', { ...base, running: false }).reason, 'stopped');
+  assert.equal(jokerAvailability('groupHunterPing', { ...base, caught: true }).reason, 'caught');
+  assert.equal(
+    jokerAvailability('hunterPositions', { ...base, requests: [], caught: true }).reason,
+    'caught',
+  );
+});
+
+test('reservations show the start of a break a request still holds, and that a planned one is due', () => {
+  const now = at('2026-11-09T12:00:00Z');
+  const reservations = reservationsView({
+    reservations: [
+      { id: 1, type: 'break', requestId: 9, armed: false, durationSeconds: 600 },
+      {
+        id: 2,
+        type: 'break',
+        armed: true,
+        durationSeconds: 600,
+        plannedBreak: { startsAt: '2026-11-09T11:59:00Z', durationSeconds: 1200 },
+      },
+      { id: 3, type: 'break', requestId: 10, armed: false, durationSeconds: 600 },
+      { id: 4, type: 'fakePing', requestId: 9, armed: false },
+    ],
+  });
+  const plans = plannedBreaksView(
+    {
+      plannedBreaks: [
+        {
+          breakId: 5,
+          reservationId: 2,
+          startsAt: '2026-11-09T11:59:00Z',
+          durationSeconds: 1200,
+          state: 'waiting',
+        },
+      ],
+    },
+    [
+      {
+        id: 9,
+        type: 'jokerBreak',
+        status: 'pending',
+        parameters: { startsAt: '2026-11-09T13:00:00Z', durationSeconds: 600 },
+      },
+      { id: 10, type: 'jokerBreak', status: 'pending', parameters: {} },
+    ],
+    0,
+    now,
+    new Set([9]),
+  );
+  assert.deepEqual(
+    withPlannedBreaks(reservations, plans)
+      .sort((a, b) => a.id - b.id)
+      .map((item) => [item.id, item.startsAt, item.due, item.durationSeconds, item.cancellable]),
+    [
+      [1, '2026-11-09T13:00:00Z', false, 600, true],
+      [2, '2026-11-09T11:59:00Z', true, 1200, true],
+      [3, null, undefined, 600, false],
+      [4, null, undefined, null, false],
+    ],
+  );
+});
+
+test('every joker has its texts in English and German with the same placeholders', () => {
+  const [en, de] = ['en', 'de'].map((name) =>
+    JSON.parse(readFileSync(new URL(`../resources/l10n/${name}.json`, import.meta.url), 'utf8')),
+  );
+  const capital = (value) => value[0].toUpperCase() + value.slice(1);
+  const keys = [
+    ...JOKER_TYPES.map((type) => `gameJoker${capital(type)}`),
+    ...Object.values(JOKER_REQUESTS).map((type) => `gameRequestType${capital(type)}`),
+    'gameJokerAvailable',
+    'gameJokerReserved',
+    'gameJokerUsed',
+    'gameJokerHunterPositionsHint',
+    'gameJokerGroupHunterPingOwnHint',
+    'gameJokerGroupHunterPingBothHint',
+  ];
+  const placeholders = (text) => (text.match(/\{\w+\}/g) ?? []).map((item) => item.toLowerCase());
+  for (const key of keys) {
+    assert.ok(en[key] && de[key], key);
+    assert.deepEqual(placeholders(en[key]).sort(), placeholders(de[key]).sort(), key);
+  }
+});
+
 test('durations: whole minutes, seconds under a minute, else m:ss', () => {
   const written = (seconds) => {
     const text = jokerDurationText(seconds);
@@ -523,10 +642,6 @@ test('duration labels exist in English and German with the same placeholders', (
     assert.match(de[key], /\{\w+\}/);
     assert.equal(de[key].match(/\{\w+\}/)[0], en[key].match(/\{\w+\}/)[0]);
   }
-  assert.equal(
-    label(en)('gameJokerDurationItem', { duration: '20 min', available: 2 }),
-    '20 min ×2',
-  );
 });
 
 test('timed jokers come as one inventory item per duration, totalled and sorted', () => {

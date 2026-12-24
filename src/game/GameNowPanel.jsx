@@ -5,15 +5,12 @@ import AdjustIcon from '@mui/icons-material/Adjust';
 import BlockIcon from '@mui/icons-material/Block';
 import GpsOffIcon from '@mui/icons-material/GpsOff';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
-import LocalCafeIcon from '@mui/icons-material/LocalCafe';
 import PendingActionsIcon from '@mui/icons-material/PendingActions';
-import RadarIcon from '@mui/icons-material/Radar';
 import ScheduleIcon from '@mui/icons-material/Schedule';
 import SensorsIcon from '@mui/icons-material/Sensors';
 import ShareLocationIcon from '@mui/icons-material/ShareLocation';
 import SocialDistanceIcon from '@mui/icons-material/SocialDistance';
 import TrackChangesIcon from '@mui/icons-material/TrackChanges';
-import VisibilityIcon from '@mui/icons-material/Visibility';
 import WrongLocationIcon from '@mui/icons-material/WrongLocation';
 import {
   connectionState,
@@ -24,6 +21,7 @@ import {
   requestGameSync,
 } from './gameView';
 import { nowInfoText, nowRows, nowText } from './gameNow';
+import JokerIcon from './JokerIcon';
 import useGameTranslation from './useGameTranslation';
 import useNow from './useNow';
 
@@ -59,12 +57,16 @@ const icons = {
   circle: AdjustIcon,
   close: SocialDistanceIcon,
   separated: LinkOffIcon,
-  break: LocalCafeIcon,
-  radar: RadarIcon,
-  hunters: VisibilityIcon,
   receiving: ShareLocationIcon,
   gps: GpsOffIcon,
   request: PendingActionsIcon,
+};
+
+// What a joker does has the joker's own icon.
+const jokerIcons = {
+  break: 'break',
+  radar: 'hunterProximity',
+  hunters: 'hunterPositions',
 };
 
 const denseAlert = {
@@ -109,7 +111,13 @@ const NowRow = ({ row }) => {
       role="listitem"
       variant="outlined"
       severity={severity}
-      icon={<Icon fontSize="inherit" />}
+      icon={
+        jokerIcons[row.icon] ? (
+          <JokerIcon type={jokerIcons[row.icon]} fontSize="inherit" />
+        ) : (
+          <Icon fontSize="inherit" />
+        )
+      }
       action={
         row.remainingMs !== null ? (
           <Chip
