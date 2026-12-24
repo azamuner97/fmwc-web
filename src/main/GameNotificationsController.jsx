@@ -8,6 +8,8 @@ import { gameNotificationAccountKey } from './gameNotificationHistory';
 import { selectGameMembership } from '../game/gameView';
 import useGameMembership from '../game/useGameMembership';
 import useGameTranslation from '../game/useGameTranslation';
+import { nativeEnvironment, storedNotificationToken } from '../common/components/NativeInterface';
+import { createShownGameAlertReport } from './shownGameAlert';
 import { createGameNotificationSync, listenGameNotificationSync } from './gameNotificationSync';
 import {
   canReceiveGameAlert,
@@ -17,6 +19,19 @@ import {
   isFreshGameAlert,
   replaceGameAlertQueue,
 } from './gameAlerts';
+
+const reportShownGameAlert = createShownGameAlertReport({
+  isPhoneApp: Boolean(nativeEnvironment),
+  getToken: storedNotificationToken,
+  isVisible: () => !document.hidden,
+  nextFrame: (callback) => window.requestAnimationFrame(callback),
+  send: (body) =>
+    fetch('/api/game-notifications/shown', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+});
 
 const GameNotificationsController = ({ playAlarm }) => {
   const dispatch = useDispatch();
@@ -106,6 +121,7 @@ const GameNotificationsController = ({ playAlarm }) => {
     } else if (visible && active && playedRef.current !== `${history.key}:${active.id}`) {
       playedRef.current = `${history.key}:${active.id}`;
       playAlarm();
+      reportShownGameAlert(active.id);
     }
   }, [active, history.key, playAlarm, visible]);
 

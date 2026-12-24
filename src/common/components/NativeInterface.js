@@ -36,6 +36,15 @@ export const generateLoginToken = async () => {
   }
 };
 
+/** The push token this phone registered for the signed-in account, or null (a browser has none). */
+export const storedNotificationToken = () => {
+  try {
+    return window.localStorage.getItem('notificationToken');
+  } catch {
+    return null;
+  }
+};
+
 export const handleLoginTokenListeners = new Set();
 window.handleLoginToken = (token) => {
   handleLoginTokenListeners.forEach((listener) => listener(token));
