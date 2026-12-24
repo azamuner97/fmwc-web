@@ -29,7 +29,13 @@ const HUNTER_PROXIMITY_OUTDATED = ['own', 'hunters', 'both'];
 // All three uses draw from the same fake-ping inventory.
 export const FAKE_USES = ['timetable', 'speedhunt', 'runningSpeedhunt'];
 const OPEN_REQUEST_STATES = new Set(['pending', 'approved', 'executing']);
-export const GAME_INVALIDATIONS = ['game-status', 'game-requests', 'game-jokers', 'game-timetable'];
+export const GAME_INVALIDATIONS = [
+  'game-status',
+  'game-requests',
+  'game-jokers',
+  'game-timetable',
+  'game-transport',
+];
 export const SPEEDHUNT_HISTORY_INVALIDATION = 'game-speedhunt-history';
 export const SPEEDHUNT_PINGS = ['speedhuntStaticPing', 'speedhuntLivePing'];
 export const SPEEDHUNT_REQUESTS = [

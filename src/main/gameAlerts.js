@@ -20,13 +20,21 @@ const targetedAlertTypes = new Set([
   'hunterProximityEnter',
   'hunterProximityClear',
   'hunterPositionsReceived',
+  'transportPenaltyStarted',
+  'transportPenaltyEnded',
+  'transportJokerGranted',
+  'transportReminder',
 ]);
-// Alerts about hunters go to players and supporters, never to a hunter: the hunter proximity joker's to its holder,
-// a group hunter ping's to those it reached.
+// Only players and supporters get these, never a hunter: alerts about hunters (the hunter proximity joker's to its
+// holder, a group hunter ping's to those it reached) and those about the member's own rides and visits.
 const participantAlertTypes = new Set([
   'hunterProximityEnter',
   'hunterProximityClear',
   'hunterPositionsReceived',
+  'transportPenaltyStarted',
+  'transportPenaltyEnded',
+  'transportJokerGranted',
+  'transportReminder',
 ]);
 const participantRoles = new Set(['player', 'supporter']);
 const liveRecipientTypes = new Set(['livePingReceived', 'livePingEnded', 'livePingTargetsChanged']);

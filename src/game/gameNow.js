@@ -25,6 +25,12 @@ import {
   timetableSlotsView,
   timetableView,
 } from './gameView.js';
+import {
+  TIME_WARNING_SECONDS,
+  amountText,
+  transportTypeKey,
+  transportView,
+} from './transportView.js';
 import { validProximityCircle } from '../main/gameProximity.js';
 
 /** Rows shown before "N more". */
@@ -58,7 +64,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 
 // A text part: a key with values, or one value alone. Values are plain or tagged: { clock } (a time of day),
 // { member, role, number } (a name, with its group and number where names may repeat), { audiences },
-// { roleCount, count } (how many of a role's group), { liveReason } and { text } (a key).
+// { roleCount, count } (how many of a role's group), { liveReason }, { amount } (of a limit) and { text } (a key).
 const part = (key, values = {}) => ({ key, values });
 const valuePart = (value) => ({ value });
 const clock = (time) => ({ clock: time });
@@ -79,13 +85,19 @@ export const audiencesView = (value) =>
 
 /**
  * Live tracking is one stream per audience, so the server lists a member's streams one by one. Streams of one
- * member that share source, deadline and reason are one row: the first keeps its place and gets the audiences of
- * all of them.
+ * member that share source, deadline and reason (and a penalty's type) are one row: the first keeps its place and
+ * gets the audiences of all of them.
  */
 const mergeStreams = (entries) => {
   const merged = new Map();
   for (const entry of entries) {
-    const key = JSON.stringify([entry.memberId, entry.source, entry.endsAt, entry.reason]);
+    const key = JSON.stringify([
+      entry.memberId,
+      entry.source,
+      entry.endsAt,
+      entry.reason,
+      entry.penaltyType,
+    ]);
     const first = merged.get(key);
     if (!first) {
       merged.set(key, { ...entry });
@@ -117,6 +129,7 @@ export const liveSharesView = (status) =>
         source: share.source,
         reason: nonBlank(share.reason),
         audiences: audiencesView(share.audiences),
+        ...(share.source === 'penalty' ? { penaltyType: share.penaltyType ?? null } : {}),
       })),
   );
 
@@ -198,9 +211,60 @@ const proximitySeverity = (view) => {
   return view.watching && !view.outdated ? 'green' : 'orange';
 };
 
+// What was exceeded, per unit of the limit; a visit has a time limit of its own.
+const PENALTY_CAUSE_KEYS = {
+  rides: 'gameNowPenaltyRides',
+  stations: 'gameNowPenaltyStations',
+  minutes: 'gameNowPenaltyTime',
+};
+const penaltyCause = ({ penaltyType, penaltyUnit, penaltyScope }) => {
+  const type = transportTypeKey(penaltyType);
+  const key =
+    penaltyUnit === 'minutes' && penaltyScope === 'visit'
+      ? 'gameNowPenaltyVisitTime'
+      : PENALTY_CAUSE_KEYS[penaltyUnit];
+  return type && key ? part(key, { type: { text: type } }) : null;
+};
+
+/** The own penalties that reach hunters now: a break that protects from them leaves hunters out. */
+const penaltiesView = (status) =>
+  list(status.live).filter(
+    (item) =>
+      item?.source === 'penalty' &&
+      (item.audiences == null || audiencesView(item.audiences).includes('hunters')),
+  );
+
+/** The row of the open ride or visit: blue, orange shortly before the time is up or without stations, red above. */
+const transportRow = ({ open }) => {
+  let severity = 'blue';
+  if (open.over) severity = 'red';
+  else if (
+    open.stationsMissing ||
+    (open.leftSeconds !== null && open.leftSeconds <= TIME_WARNING_SECONDS)
+  ) {
+    severity = 'orange';
+  }
+  return row({
+    id: `transport:${open.id}`,
+    severity,
+    icon: open.type,
+    title: part('gameTransportEntrySince', {
+      type: { text: transportTypeKey(open.type) },
+      time: clock(open.enteredAt),
+    }),
+    detail: [
+      open.total.allowed === null ? null : valuePart({ amount: open.total.amount }),
+      open.stationsMissing ? part('gameTransportStationsMissing') : null,
+      open.timeUp ? part('gameTransportTimeUp') : null,
+      open.paused && !open.timeUp ? part('gameTransportPaused') : null,
+    ],
+    deadline: open.timeUp ? null : open.limitAt,
+  });
+};
+
 const positiveCount = (value) => (Number.isSafeInteger(value) && value > 0 ? value : 0);
 
-/** P1–P12 and the P11 info line. */
+/** P1–P12, the own rides and penalties, and the P11 info line. */
 const participantRows = ({
   status,
   memberId,
@@ -210,6 +274,7 @@ const participantRows = ({
   requests,
   jokers,
   timetable,
+  transport,
 }) => {
   const roster = new Map(participantOverviewView(status).map((item) => [item.memberId, item]));
   if (roster.get(memberId)?.caught) {
@@ -225,6 +290,27 @@ const participantRows = ({
     number: roster.get(id)?.number ?? null,
   });
   const rows = [];
+
+  // A penalty first: a break does not hide the member from it, unless the settings say so.
+  const pause = breakView(status.break, offsetMs, now);
+  const penalties = penaltiesView(status);
+  penalties.forEach((item, index) => {
+    const endsAt = validTime(item.endsAt);
+    const untilLeft =
+      item.penaltyType === 'building'
+        ? 'gameNowPenaltyUntilLeftBuilding'
+        : 'gameNowPenaltyUntilLeft';
+    rows.push(
+      row({
+        id: `penalty:${index}`,
+        severity: 'red',
+        icon: 'live',
+        title: part(pause.state === 'none' ? 'gameNowPenalty' : 'gameNowPenaltyOnBreak'),
+        detail: [penaltyCause(item), endsAt ? until(endsAt) : part(untilLeft)],
+        deadline: endsAt,
+      }),
+    );
+  });
 
   // P2: the anonymous speedhunt progress, the same for its target and everyone else.
   const speedhunt = status.speedhunt;
@@ -383,16 +469,21 @@ const participantRows = ({
   }
 
   // P7
-  const pause = breakView(status.break, offsetMs, now);
   if (pause.state !== 'none') {
+    let title = part('gameNowBreak');
+    if (penalties.length) {
+      title = pause.endsAt
+        ? part('gameNowBreakPenaltyUntil', { time: clock(pause.endsAt) })
+        : part('gameNowBreakPenalty');
+    } else if (pause.endsAt) {
+      title = part('gameNowBreakUntil', { time: clock(pause.endsAt) });
+    }
     rows.push(
       row({
         id: 'break',
         severity: 'green',
         icon: 'break',
-        title: pause.endsAt
-          ? part('gameNowBreakUntil', { time: clock(pause.endsAt) })
-          : part('gameNowBreak'),
+        title,
         deadline: pause.endsAt,
       }),
     );
@@ -435,6 +526,9 @@ const participantRows = ({
       }),
     );
   }
+
+  const ownTransport = transportView(transport, offsetMs, now);
+  if (ownTransport?.open) rows.push(transportRow(ownTransport));
 
   // P8: a live relay until its deadline, otherwise the newest one-off relay for RELAY_ROW_MS (PD4).
   const relay = status.hunterPositions;
@@ -850,7 +944,8 @@ const sortRows = (rows) =>
  * NOW_ROW_LIMIT of them (`visible`), how many are hidden behind "N more", and the info line (P11 or H5, only
  * while the game runs). A caught participant gets only P1. `remainingMs` is 0 once a deadline has passed; the
  * row stays until the next status read replaces it. `now` is this device's time, `offsetMs` the server clock's
- * lead; `circles` are the proximity circles in the store (hunters and spectators).
+ * lead; `circles` are the proximity circles in the store (hunters and spectators), `transport` the stored answer of
+ * /api/game-transport.
  */
 export const nowRows = ({
   role,
@@ -863,6 +958,7 @@ export const nowRows = ({
   requests = [],
   jokers = null,
   timetable = [],
+  transport = null,
 } = {}) => {
   const empty = { caught: false, rows: [], visible: [], hidden: 0, info: null };
   if (!status || typeof status !== 'object') return empty;
@@ -877,6 +973,7 @@ export const nowRows = ({
     requests,
     jokers,
     timetable,
+    transport,
   };
   let result;
   if (holdsJokers(role)) result = participantRows(input);
@@ -928,6 +1025,7 @@ const valueText = (t, value) => {
   // Further parts after a title, each behind " · " (none gives no text).
   if ('more' in value) return value.more.map((item) => ` · ${partText(t, item)}`).join('');
   if ('liveReason' in value) return liveShareReason(t, value.liveReason);
+  if ('amount' in value) return amountText(t, value.amount);
   if ('text' in value) return t(value.text);
   return '';
 };

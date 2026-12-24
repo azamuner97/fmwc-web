@@ -7,6 +7,7 @@ import GameNowPanel from './GameNowPanel';
 import SpeedhuntHistoryCard from './SpeedhuntHistoryCard';
 import ParticipantGameView from './ParticipantGameView';
 import HunterGameView from './HunterGameView';
+import TransportCard from './TransportCard';
 import { holdsJokers } from './gameView';
 import useGameMembership from './useGameMembership';
 import useGameTranslation from './useGameTranslation';
@@ -73,6 +74,9 @@ const GamePage = () => {
           )}
           {holdsJokers(role) && game.loaded && (
             <ParticipantGameView game={game} membership={membership} />
+          )}
+          {role === 'spectator' && game.loaded && (
+            <TransportCard game={game} membership={membership} />
           )}
           {role && !holdsJokers(role) && game.loaded && (
             <HunterGameView game={game} controls={role === 'hunter'} />

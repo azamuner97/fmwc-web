@@ -202,6 +202,25 @@ test('alerts about hunters are personal to a player or supporter and never reach
     assert.equal(isValidGameAlert({ ...targeted, sourceMemberId: 41 }), false);
   }
 });
+test('alerts about the own rides reach only the player or supporter they are about', () => {
+  for (const type of [
+    'transportPenaltyStarted',
+    'transportPenaltyEnded',
+    'transportJokerGranted',
+    'transportReminder',
+  ]) {
+    const targeted = alert({ type, audience: 'user', recipientMemberId: 40, sourceMemberId: 40 });
+    assert.ok(isValidGameAlert(targeted), type);
+    assert.ok(canReceiveGameAlert(targeted, member('player')));
+    assert.ok(canReceiveGameAlert(targeted, member('supporter')));
+    assert.equal(canReceiveGameAlert(targeted, member('hunter')), false);
+    assert.equal(canReceiveGameAlert(targeted, member('spectator')), false);
+    assert.equal(canReceiveGameAlert(targeted, member('player', 3, 41)), false);
+    assert.equal(isValidGameAlert(alert({ type })), false);
+    assert.equal(isValidGameAlert(alert({ type, audience: 'hunters' })), false);
+    assert.equal(isValidGameAlert({ ...targeted, sourceMemberId: 41 }), false);
+  }
+});
 test('archive validation has no expiry, while live alerts expire after 15 minutes', () => {
   assert.equal(
     isFreshGameAlert(alert({ occurredAt: new Date(now - 900001).toISOString() }), now),

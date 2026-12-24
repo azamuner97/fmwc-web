@@ -1,11 +1,13 @@
 import { createSlice } from '@reduxjs/toolkit';
 import { gameMemberKey } from '../game/gameView.js';
+import { newerTransport } from '../game/transportView.js';
 
 // The signed-in account's game view (data model 2): the computed status of /api/game-status, which also names the
-// account's membership (session, member, role and number), and the member's requests, timetable pings and (players,
-// supporters and hunters) jokers. `key` identifies the account the data belongs to; answers for another account
-// are ignored, so one account's data never shows for another. Details belong to the member the status names
-// (`memberKey`); a different member clears them.
+// account's membership (session, member, role and number), and the member's requests, timetable pings, (players,
+// supporters and hunters) jokers and (players, supporters and spectators) rides and visits to buildings, `transport`.
+// `key` identifies the account the data belongs to; answers for another account are ignored, so one account's data
+// never shows for another. Details belong to the member the status names (`memberKey`); a different member clears
+// them.
 // `membership` is 'unknown' until the first status answer, then 'member' or 'none' (the server answered 403).
 const initialState = {
   key: null,
@@ -18,6 +20,7 @@ const initialState = {
   requests: [],
   jokers: null,
   timetable: [],
+  transport: null,
   offsetMs: 0,
   refreshedAt: null,
 };
@@ -28,6 +31,7 @@ const clearDetails = (state) => {
   state.requests = [];
   state.jokers = null;
   state.timetable = [];
+  state.transport = null;
 };
 
 const { reducer, actions } = createSlice({
@@ -38,7 +42,7 @@ const { reducer, actions } = createSlice({
       return { ...initialState, key: action.payload ?? null };
     },
     refresh(state, action) {
-      const { key, memberKey, requests, jokers, timetable } = action.payload;
+      const { key, memberKey, requests, jokers, timetable, transport } = action.payload;
       if (key !== state.key || !memberKey || memberKey !== gameMemberKey(state.status)) return;
       state.detailsLoaded = true;
       state.loaded = true;
@@ -46,6 +50,13 @@ const { reducer, actions } = createSlice({
       state.requests = requests;
       state.jokers = jokers;
       state.timetable = timetable ?? [];
+      state.transport = newerTransport(state.transport, transport ?? null);
+    },
+    // The answer to the member's own tap shows at once, before the next read.
+    refreshTransport(state, action) {
+      const { key, memberKey, transport } = action.payload;
+      if (key !== state.key || !memberKey || memberKey !== gameMemberKey(state.status)) return;
+      state.transport = newerTransport(state.transport, transport);
     },
     refreshStatus(state, action) {
       const { key, status, offsetMs, refreshedAt } = action.payload;

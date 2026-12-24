@@ -1431,6 +1431,215 @@ test('hunter proximity joker: old locations add a warning and the row is not gre
   );
 });
 
+const openRide = (changes = {}, extra = {}) => ({
+  transport: {
+    gameSessionId: 3,
+    memberId: 40,
+    role: 'player',
+    serverTime: iso(0),
+    running: true,
+    types: [{ type: 'publicTransport', unit: 'stations', onExceeded: 'automatic' }],
+    members: [
+      {
+        memberId: 40,
+        name: 'Me',
+        role: 'player',
+        number: 1,
+        totals: [{ type: 'publicTransport', unit: 'stations', allowed: 9, used: 4 }],
+        entries: [
+          {
+            id: 7,
+            type: 'publicTransport',
+            enteredAt: iso(-5),
+            leftAt: null,
+            stations: 4,
+            countedSeconds: 300,
+            ...changes,
+          },
+        ],
+      },
+    ],
+    ...extra,
+  },
+});
+
+test('the open ride is a row: blue, orange without stations, red above the limit', () => {
+  let result = player(playerStatus(), openRide());
+  assert.deepEqual(ids(result), ['transport:7']);
+  assert.equal(byId(result, 'transport:7').severity, 'blue');
+  assert.equal(byId(result, 'transport:7').icon, 'publicTransport');
+  assert.equal(byId(result, 'transport:7').deadline, null);
+  assert.equal(
+    textOf(result, 'transport:7'),
+    `Public transport since ${clock(-5)} | 4 of 9 stations`,
+  );
+  result = player(playerStatus(), openRide({ stations: null }));
+  assert.equal(byId(result, 'transport:7').severity, 'orange');
+  assert.match(textOf(result, 'transport:7'), /4 of 9 stations · Stations missing$/);
+  result = player(playerStatus(), openRide({ overFrom: iso(-5) }));
+  assert.equal(byId(result, 'transport:7').severity, 'red');
+  // Finished entries, no answer and an unreadable one add no row.
+  assert.deepEqual(ids(player(playerStatus(), openRide({ leftAt: iso(-1) }))), []);
+  assert.deepEqual(ids(player(playerStatus(), { transport: null })), []);
+  assert.deepEqual(ids(player(playerStatus(), { transport: {} })), []);
+});
+
+test('time in a building counts down: orange in the last two minutes, red when it is up', () => {
+  const building = (seconds, extra = {}) =>
+    player(playerStatus(), {
+      ...openRide(
+        { type: 'building', stations: null, timeLimitAt: iso(3) },
+        {
+          types: [{ type: 'building', unit: 'minutes', onExceeded: 'operator' }],
+          members: [
+            {
+              memberId: 40,
+              name: 'Me',
+              totals: [{ type: 'building', unit: 'minutes', allowed: 1800, used: 1620 }],
+              entries: [
+                {
+                  id: 7,
+                  type: 'building',
+                  enteredAt: iso(-5),
+                  leftAt: null,
+                  countedSeconds: 300,
+                  timeLimitAt: iso(3),
+                },
+              ],
+            },
+          ],
+          ...extra,
+        },
+      ),
+      now: NOW + seconds * 1000,
+    });
+  let result = building(59);
+  assert.equal(byId(result, 'transport:7').severity, 'blue');
+  assert.equal(byId(result, 'transport:7').deadline, iso(3));
+  assert.equal(byId(result, 'transport:7').remainingMs, 121000);
+  assert.equal(textOf(result, 'transport:7'), `Building since ${clock(-5)} | 27 of 30 min`);
+  result = building(60);
+  assert.equal(byId(result, 'transport:7').severity, 'orange');
+  result = building(180);
+  assert.equal(byId(result, 'transport:7').severity, 'red');
+  assert.equal(byId(result, 'transport:7').remainingMs, null);
+  assert.match(textOf(result, 'transport:7'), /31 of 30 min · Time is up$/);
+  result = building(600, { running: false });
+  assert.equal(byId(result, 'transport:7').severity, 'blue');
+  assert.equal(byId(result, 'transport:7').deadline, null);
+  assert.match(textOf(result, 'transport:7'), /27 of 30 min · Time is paused while/);
+});
+
+test('each penalty is a red row with its cause and end', () => {
+  const penalty = (changes) => ({ source: 'penalty', audiences: ['hunters'], ...changes });
+  const result = player(
+    playerStatus({
+      live: [
+        penalty({
+          penaltyType: 'publicTransport',
+          penaltyUnit: 'stations',
+          penaltyScope: 'game',
+          endsAt: iso(8),
+        }),
+        penalty({ penaltyType: 'building', penaltyUnit: 'minutes', penaltyScope: 'visit' }),
+        penalty({ penaltyType: 'building', penaltyUnit: 'minutes', penaltyScope: 'game' }),
+        penalty({ penaltyType: 'taxi', penaltyUnit: 'rides', penaltyScope: 'game' }),
+        { source: 'manual', audiences: ['hunters'], endsAt: null, reason: 'Practice' },
+      ],
+    }),
+  );
+  assert.deepEqual(ids(result), ['penalty:0', 'penalty:1', 'penalty:2', 'penalty:3', 'live:0']);
+  assert.ok(result.rows.every((row) => row.severity === 'red'));
+  assert.equal(byId(result, 'penalty:0').remainingMs, 8 * 60000);
+  assert.deepEqual(rendered(result).slice(0, 4), [
+    `Penalty: hunters see your live location | Public transport: too many stations · Until ${clock(8)}`,
+    'Penalty: hunters see your live location | Building: your time for this visit is up · Ends when you leave.',
+    'Penalty: hunters see your live location | Building: your time is up · Ends when you leave.',
+    'Penalty: hunters see your live location | Taxi: too many rides · Ends when you leave.',
+  ]);
+  // Without its details the row still warns.
+  const bare = player(playerStatus({ live: [{ source: 'penalty' }] }));
+  assert.deepEqual(rendered(bare), [
+    'Penalty: hunters see your live location | Ends when you leave.',
+  ]);
+});
+
+test('a break does not hide a penalty, unless it protects from it', () => {
+  const pause = { active: true, startedAt: iso(-5), endsAt: iso(12) };
+  const live = (audiences) => [
+    {
+      source: 'penalty',
+      penaltyType: 'building',
+      penaltyUnit: 'minutes',
+      penaltyScope: 'game',
+      audiences,
+    },
+  ];
+  let result = player(playerStatus({ break: pause, live: live(['hunters']) }));
+  assert.deepEqual(rendered(result), [
+    'On break, but hunters see your live location | Building: your time is up · Ends when you leave.',
+    `On break until ${clock(12)} – protected from everything but the penalty`,
+  ]);
+  result = player(playerStatus({ break: { active: true }, live: live(['hunters']) }));
+  assert.equal(textOf(result, 'break'), 'On break – protected from everything but the penalty');
+  result = player(playerStatus({ break: pause, live: live([]) }));
+  assert.deepEqual(rendered(result), [`On break – protected until ${clock(12)}`]);
+});
+
+test('hunters and spectators see a penalty as a live share of its own, also during a break', () => {
+  const participants = [
+    {
+      memberId: 40,
+      role: 'player',
+      number: 1,
+      name: 'Anna',
+      caught: false,
+      speedhunt: {},
+      break: { active: true, startedAt: iso(-5), endsAt: iso(5) },
+    },
+  ];
+  const share = (changes) => ({
+    memberId: 40,
+    name: 'Anna',
+    source: 'penalty',
+    penaltyType: 'publicTransport',
+    reason: 'Penalty: public transport',
+    ...changes,
+  });
+  const hunter = nowRows({
+    role: 'hunter',
+    memberId: 50,
+    status: {
+      participants,
+      liveShares: [
+        share(),
+        share({ penaltyType: 'building', reason: 'Penalty: building' }),
+        share({ source: 'manual', penaltyType: undefined, reason: 'Practice', endsAt: iso(3) }),
+      ],
+    },
+    running: true,
+    now: NOW,
+  });
+  assert.deepEqual(rendered(hunter), [
+    `Anna live to hunters | Until ${clock(3)} · Practice`,
+    'Anna live to hunters | Penalty: public transport',
+    'Anna live to hunters | Penalty: building',
+    `Anna on break until ${clock(5)}`,
+  ]);
+  const spectator = nowRows({
+    role: 'spectator',
+    memberId: 60,
+    status: { participants, liveShares: [share({ audiences: ['hunters'] })] },
+    running: true,
+    now: NOW,
+    ...openRide(),
+  });
+  assert.deepEqual(rendered(spectator), [
+    'Anna (Player 1) live to hunters | Penalty: public transport',
+    `Anna (Player 1) on break until ${clock(5)}`,
+  ]);
+});
+
 test('every text the rows use exists in English and German', () => {
   // The panel's own texts, which the rows above do not render.
   for (const key of [

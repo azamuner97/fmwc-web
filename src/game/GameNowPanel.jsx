@@ -21,7 +21,9 @@ import {
   requestGameSync,
 } from './gameView';
 import { nowInfoText, nowRows, nowText } from './gameNow';
+import { TRANSPORT_TYPES } from './transportView';
 import JokerIcon from './JokerIcon';
+import TransportIcon from './TransportIcon';
 import useGameTranslation from './useGameTranslation';
 import useNow from './useNow';
 
@@ -100,10 +102,16 @@ const visuallyHidden = {
 // Rows whose appearance is announced to screen readers: new consequences and countdowns, and being caught.
 const announced = (row) => row.severity !== 'green' && row.severity !== 'blue';
 
+const RowIcon = ({ icon }) => {
+  if (jokerIcons[icon]) return <JokerIcon type={jokerIcons[icon]} fontSize="inherit" />;
+  if (TRANSPORT_TYPES.includes(icon)) return <TransportIcon type={icon} fontSize="inherit" />;
+  const Icon = icons[icon] ?? ScheduleIcon;
+  return <Icon fontSize="inherit" />;
+};
+
 const NowRow = ({ row }) => {
   const t = useGameTranslation();
   const { title, detail } = nowText(t, row);
-  const Icon = icons[row.icon] ?? ScheduleIcon;
   const severity = rowSeverities[row.severity];
   return (
     <Alert
@@ -111,13 +119,7 @@ const NowRow = ({ row }) => {
       role="listitem"
       variant="outlined"
       severity={severity}
-      icon={
-        jokerIcons[row.icon] ? (
-          <JokerIcon type={jokerIcons[row.icon]} fontSize="inherit" />
-        ) : (
-          <Icon fontSize="inherit" />
-        )
-      }
+      icon={<RowIcon icon={row.icon} />}
       action={
         row.remainingMs !== null ? (
           <Chip
@@ -174,6 +176,7 @@ const GameNowPanel = ({ game, socket, membership }) => {
           requests: game.requests,
           jokers: game.jokers,
           timetable: game.timetable,
+          transport: game.transport,
         })
       : { rows: [], visible: [], hidden: 0, info: null };
   const shown = expanded ? rows : visible;

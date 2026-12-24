@@ -59,7 +59,8 @@ import ParticipantOverviewCard from './ParticipantOverviewCard';
 import FakePlanDialog from './FakePlanDialog';
 import BreakPlanDialog from './BreakPlanDialog';
 import JokerIcon from './JokerIcon';
-import { capitalized, durationLabel, requestStateColors } from './gameText';
+import TransportCard from './TransportCard';
+import { blockedButton, capitalized, durationLabel, requestStateColors } from './gameText';
 import { ownTrackerId } from '../main/gameMap';
 
 const jokerLabels = {
@@ -129,14 +130,6 @@ const countCards = [
   ['reserved', 'gameJokerReserved', { bgcolor: yellow[600], color: 'rgba(0, 0, 0, 0.87)' }],
   ['used', 'gameJokerUsed', {}],
 ];
-
-// A blocked button looks disabled but still answers a tap with the reason.
-const blockedButton = {
-  boxShadow: 'none',
-  bgcolor: 'action.disabledBackground',
-  color: 'text.disabled',
-  '&:hover, &:active': { boxShadow: 'none', bgcolor: 'action.disabledBackground' },
-};
 
 const JokersCard = ({ inventory, availability, onUse, busy }) => {
   const t = useGameTranslation();
@@ -342,7 +335,7 @@ const RequestsCard = ({ requests, memberId, onCancel, busy }) => {
 };
 
 /**
- * A player's or supporter's own game: jokers, own timetable pings, reservations and plans
+ * A player's or supporter's own game: rides and visits to buildings, jokers, own timetable pings, reservations and plans
  * (fakes are planned on a map), and requests. `membership` is the member /api/game-status names.
  */
 const ParticipantGameView = ({ game, membership }) => {
@@ -487,6 +480,7 @@ const ParticipantGameView = ({ game, membership }) => {
 
   return (
     <>
+      <TransportCard game={game} membership={membership} />
       <JokersCard
         inventory={inventory}
         availability={availability}

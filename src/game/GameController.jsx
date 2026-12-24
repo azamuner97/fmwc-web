@@ -14,16 +14,30 @@ import {
   validGameJokers,
   validGameStatus,
 } from './gameView';
+import { readsTransport, validGameTransport } from './transportView';
 
 const REQUEST_LIMIT = 30;
 // Without a live connection nothing announces changes, so the member endpoints are read more often.
 const DISCONNECTED_REFRESH_MS = 5000;
 const CONNECTED_REFRESH_MS = 30000;
 
+// Rides and visits; null for a member the server refuses them to, or on a server without them.
+const loadTransport = async (member, options) => {
+  if (!readsTransport(member.role)) return null;
+  const response = await fetch('/api/game-transport', options);
+  if (response.status === 403 || response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error((await response.text()) || `Game transport failed (${response.status})`);
+  }
+  const transport = await response.json();
+  if (!validGameTransport(transport)) throw new Error('Invalid game response');
+  return transport;
+};
+
 /**
  * Keeps the game store current for every signed-in account except administrators. Membership comes only from
- * /api/game-status (403 means none); the member's requests, jokers and timetable are read once the status names
- * a member, and again on the server's game invalidations and reconnects (through requestGameSync), when the app
+ * /api/game-status (403 means none); the member's requests, jokers, timetable and rides are read once the status
+ * names a member, and again on the server's game invalidations and reconnects (through requestGameSync), when the app
  * returns to the foreground, and periodically as a fallback. Accounts without membership keep asking at the same
  * interval, so a membership bound later shows up.
  */
@@ -50,12 +64,13 @@ const GameController = () => {
       load: async () => {
         const member = membership();
         if (!member) return null;
-        const [requestsResponse, jokersResponse, timetableResponse] = await Promise.all([
+        const [requestsResponse, jokersResponse, timetableResponse, transport] = await Promise.all([
           fetchOrThrow(`/api/game-requests?limit=${REQUEST_LIMIT}`, options),
           readsJokers(member.role)
             ? fetchOrThrow('/api/game-jokers', options)
             : Promise.resolve(null),
           fetchOrThrow('/api/game-timetable', options),
+          loadTransport(member, options),
         ]);
         const requests = await requestsResponse.json();
         const jokers = jokersResponse ? await jokersResponse.json() : null;
@@ -67,7 +82,7 @@ const GameController = () => {
         ) {
           throw new Error('Invalid game response');
         }
-        return { memberKey: gameMemberKey(member), requests, jokers, timetable };
+        return { memberKey: gameMemberKey(member), requests, jokers, timetable, transport };
       },
       apply: (payload) => {
         if (payload) dispatch(gameActions.refresh({ key, ...payload }));

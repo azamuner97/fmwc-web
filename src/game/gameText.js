@@ -87,11 +87,28 @@ const liveShareSources = new Map([
   ['speedhunt', 'gameLiveShareSpeedhunt'],
 ]);
 
-export const liveShareReason = (t, { reason, source }) => {
+// A penalty names its type, in the reader's language (the server's reason is English).
+const penaltyKeys = new Map([
+  ['publicTransport', 'gameLiveSharePenaltyPublicTransport'],
+  ['taxi', 'gameLiveSharePenaltyTaxi'],
+  ['hitchhiking', 'gameLiveSharePenaltyHitchhiking'],
+  ['building', 'gameLiveSharePenaltyBuilding'],
+]);
+
+export const liveShareReason = (t, { reason, source, penaltyType }) => {
+  if (source === 'penalty') return t(penaltyKeys.get(penaltyType) ?? 'gameLiveSharePenalty');
   const customReason = typeof reason === 'string' ? reason.trim() : '';
   const sourceReason = t(liveShareSources.get(source) ?? 'gameLiveShareNoReason');
   if (source === 'geofence' && customReason) return `${sourceReason} · ${customReason}`;
   return customReason || sourceReason;
+};
+
+// A blocked button looks disabled but still answers a tap with the reason.
+export const blockedButton = {
+  boxShadow: 'none',
+  bgcolor: 'action.disabledBackground',
+  color: 'text.disabled',
+  '&:hover, &:active': { boxShadow: 'none', bgcolor: 'action.disabledBackground' },
 };
 
 export const requestStateColors = {

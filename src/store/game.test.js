@@ -138,3 +138,66 @@ test('an account without membership has no status or details', () => {
     ['5', 'none', null, [], false],
   );
 });
+
+test('rides come with the details, and the answer to an own tap shows at once', () => {
+  const transport = (serverTime, changes = {}) => ({
+    gameSessionId: 3,
+    memberId: 40,
+    role: 'player',
+    serverTime,
+    running: true,
+    types: [],
+    members: [],
+    ...changes,
+  });
+  const details = { key: '5', memberKey, requests: [], jokers: null, timetable: [] };
+  let state = gameReducer(undefined, gameActions.reset('5'));
+  const first = transport('2026-12-24T14:00:00Z');
+  state = gameReducer(
+    state,
+    gameActions.refreshTransport({ key: '5', memberKey, transport: first }),
+  );
+  assert.equal(state.transport, null, 'it waits for the status that names the member');
+  state = gameReducer(
+    state,
+    gameActions.refreshStatus({ key: '5', status: status(), offsetMs: 0, refreshedAt: 1 }),
+  );
+  state = gameReducer(state, gameActions.refresh({ ...details, transport: first }));
+  assert.deepEqual(state.transport, first);
+
+  const tapped = transport('2026-12-24T14:00:05Z');
+  state = gameReducer(
+    state,
+    gameActions.refreshTransport({ key: '5', memberKey, transport: tapped }),
+  );
+  assert.deepEqual(state.transport, tapped);
+  assert.equal(state.loaded, true);
+  // A read that started before the tap arrives after its answer.
+  state = gameReducer(
+    state,
+    gameActions.refresh({ ...details, transport: transport('2026-12-24T14:00:04Z') }),
+  );
+  assert.deepEqual(state.transport, tapped);
+  state = gameReducer(
+    state,
+    gameActions.refreshTransport({ key: '6', memberKey, transport: first }),
+  );
+  assert.deepEqual(state.transport, tapped, 'another account is ignored');
+
+  // The server refuses it (403) or does not know it (404): everything else still loads.
+  state = gameReducer(state, gameActions.refresh({ ...details, transport: null }));
+  assert.equal(state.transport, null);
+  assert.equal(state.loaded, true);
+
+  state = gameReducer(state, gameActions.refresh({ ...details, transport: tapped }));
+  state = gameReducer(
+    state,
+    gameActions.refreshStatus({
+      key: '5',
+      status: status({ memberId: 41 }),
+      offsetMs: 0,
+      refreshedAt: 2,
+    }),
+  );
+  assert.equal(state.transport, null, 'another member never sees them');
+});
