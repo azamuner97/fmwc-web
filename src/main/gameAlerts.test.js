@@ -178,6 +178,23 @@ test('a changed playing field reaches the player, supporter or hunter it is abou
   assert.equal(isValidGameAlert(alert({ type: 'playingFieldChanged' })), false);
   assert.equal(isValidGameAlert({ ...targeted, sourceMemberId: 41 }), false);
 });
+test('new jokers are told to their holder, and those of the shared pool to each hunter', () => {
+  const targeted = alert({
+    type: 'jokerGranted',
+    audience: 'user',
+    recipientMemberId: 40,
+    sourceMemberId: 40,
+  });
+  assert.ok(isValidGameAlert(targeted));
+  for (const role of ['player', 'supporter', 'hunter']) {
+    assert.ok(canReceiveGameAlert(targeted, member(role)));
+  }
+  assert.equal(canReceiveGameAlert(targeted, member('spectator')), false);
+  assert.equal(canReceiveGameAlert(targeted, member('hunter', 3, 41)), false);
+  assert.equal(isValidGameAlert(alert({ type: 'jokerGranted' })), false);
+  assert.equal(isValidGameAlert(alert({ type: 'jokerGranted', audience: 'hunters' })), false);
+  assert.equal(isValidGameAlert({ ...targeted, sourceMemberId: 41 }), false);
+});
 test('live tracking types use the same strict member audience', () => {
   for (const type of ['liveTrackingStarted', 'liveTrackingStopped', 'liveTrackingTargetsChanged']) {
     const targeted = alert({ type, audience: 'user', recipientMemberId: 40, sourceMemberId: 40 });

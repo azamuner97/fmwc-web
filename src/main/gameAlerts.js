@@ -14,6 +14,7 @@ const targetedAlertTypes = new Set([
   'geofenceExit',
   'gpsSilent',
   'playingFieldChanged',
+  'jokerGranted',
   'liveTrackingStarted',
   'liveTrackingStopped',
   'liveTrackingTargetsChanged',
