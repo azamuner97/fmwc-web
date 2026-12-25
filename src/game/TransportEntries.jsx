@@ -28,7 +28,6 @@ import {
   previewText,
   stationsInput,
   stationsPreview,
-  stationsRequest,
 } from './transportView';
 import useGameTranslation from './useGameTranslation';
 import TransportIcon from './TransportIcon';
@@ -84,7 +83,7 @@ export const TransportEntryList = ({ entries, busy, onEdit }) => {
         {(expanded ? entries : entries.slice(0, ENTRIES_SHOWN)).map((entry, index) => {
           const editable = Boolean(onEdit) && countsStations(entry.type);
           return (
-            <Fragment key={entry.id}>
+            <Fragment key={entry.ref}>
               {index > 0 && <Divider component="li" />}
               <ListItem sx={{ gap: 1 }}>
                 <ListItemIcon sx={{ minWidth: 28, color: 'inherit' }}>
@@ -107,6 +106,9 @@ export const TransportEntryList = ({ entries, busy, onEdit }) => {
                           color="warning"
                           label={t('gameTransportStationsMissing')}
                         />
+                      )}
+                      {entry.notSent && (
+                        <Chip size="small" variant="outlined" label={t('gameTransportNotSent')} />
                       )}
                     </Stack>
                   }
@@ -139,15 +141,27 @@ export const TransportEntryList = ({ entries, busy, onEdit }) => {
   );
 };
 
-const StationsDialog = ({ view, entry, busy, send, onClose }) => {
+/**
+ * Changes the stations of an entry; for a refused tap entered again, `initial` is its number and `replaces` its ID in
+ * the queue.
+ */
+export const StationsDialog = ({
+  view,
+  entry,
+  initial = entry.stations,
+  replaces,
+  busy,
+  tap,
+  onClose,
+}) => {
   const t = useGameTranslation();
-  const [text, setText] = useState(entry.stations === null ? '' : String(entry.stations));
+  const [text, setText] = useState(initial === null ? '' : String(initial));
   const [error, setError] = useState(null);
   const stations = parseStations(text);
 
   const save = async () => {
     setError(null);
-    const result = await send(stationsRequest(entry, stations));
+    const result = await tap({ kind: 'stations', entry, stations, replaces });
     if (result.ok) onClose();
     else setError(result.error);
   };
@@ -180,11 +194,11 @@ const StationsDialog = ({ view, entry, busy, send, onClose }) => {
 };
 
 /** The member's own rides and visits of this game; only the stations can be changed here. */
-const TransportEntries = ({ view, busy, send }) => {
+const TransportEntries = ({ view, busy, tap }) => {
   const t = useGameTranslation();
-  const [editingId, setEditingId] = useState(null);
+  const [editingRef, setEditingRef] = useState(null);
   // An entry the operator deletes meanwhile closes the dialog.
-  const editing = view.entries.find((entry) => entry.id === editingId);
+  const editing = view.entries.find((entry) => entry.ref === editingRef);
   if (!view.entries.length) return null;
   return (
     <Card variant="outlined">
@@ -194,16 +208,16 @@ const TransportEntries = ({ view, busy, send }) => {
       <TransportEntryList
         entries={view.entries}
         busy={busy}
-        onEdit={(entry) => setEditingId(entry.id)}
+        onEdit={(entry) => setEditingRef(entry.ref)}
       />
       {editing && (
         <StationsDialog
-          key={editing.id}
+          key={editing.ref}
           view={view}
           entry={editing}
           busy={busy}
-          send={send}
-          onClose={() => setEditingId(null)}
+          tap={tap}
+          onClose={() => setEditingRef(null)}
         />
       )}
     </Card>

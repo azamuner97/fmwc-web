@@ -14,9 +14,9 @@ import {
   ENTER_TIMES,
   countsStations,
   enterPreview,
-  enterRequest,
   enterTime,
   entryLabel,
+  leaveTime,
   newClientKey,
   parseStations,
   refusalText,
@@ -33,11 +33,28 @@ const whenText = (t, when) => {
   return t('gameTransportMinutesAgo', { minutes: when });
 };
 
+/** A time as the time field shows it, and with its seconds and its day. */
+export const originalTime = (value) => {
+  const at = Date.parse(value);
+  return { time: localDateTimeInput(at).slice(11), at };
+};
+
+export const TimeField = ({ value, onChange, ...props }) => (
+  <TextField
+    type="time"
+    value={value}
+    onChange={(event) => onChange(event.target.value)}
+    slotProps={{ inputLabel: { shrink: true } }}
+    {...props}
+  />
+);
+
 /**
  * One step to enter `type`: the stations, if known already, and when it started. An open entry (`view.open`) ends at
  * the same moment, also when it is a ride of the same type ("Change line"). `blocked` is why nothing can be entered
  * right now, as text; `initialLeaveText` the stations already typed for the open entry; `live` the person's own live
- * pings.
+ * pings. A refused tap (`refused`, an item of the queue) is entered again with its values; if the person had left
+ * already, as a finished entry that ends no other one.
  */
 const TransportEnterDialog = ({
   view,
@@ -46,32 +63,55 @@ const TransportEnterDialog = ({
   initialLeaveText,
   blocked,
   busy,
-  send,
+  refused = null,
+  tap,
   onClose,
 }) => {
   const t = useGameTranslation();
   // One key per dialog: sending the same tap twice makes one entry.
   const [clientKey] = useState(newClientKey);
-  const [stationsText, setStationsText] = useState('');
+  const [stationsText, setStationsText] = useState(
+    refused?.stations == null ? '' : String(refused.stations),
+  );
   const [leaveText, setLeaveText] = useState(initialLeaveText);
-  const [when, setWhen] = useState('now');
-  const [time, setTime] = useState(() => localDateTimeInput(view.current).slice(11));
+  const [when, setWhen] = useState(refused ? 'other' : 'now');
+  const [entered] = useState(() => (refused ? originalTime(refused.enteredAt) : null));
+  const [time, setTime] = useState(
+    () => entered?.time ?? localDateTimeInput(view.current).slice(11),
+  );
+  const [left] = useState(() => (refused?.leftAt ? originalTime(refused.leftAt) : null));
+  const [leftText, setLeftText] = useState(left?.time ?? '');
   const [error, setError] = useState(null);
 
-  const leave = view.open;
+  const leave = left ? null : view.open;
   const leavesStations = Boolean(leave) && countsStations(leave.type);
   const stations = parseStations(stationsText);
   const leaveStations = parseStations(leaveText);
-  const { at, problem } = enterTime(view, { when, time });
+  const start = enterTime(view, { when, time, original: entered });
+  const end =
+    left && !start.problem
+      ? leaveTime(view, { enteredAt: start.at, time: leftText, original: left })
+      : null;
+  const { at } = start;
+  const problem = start.problem ?? end?.problem;
   const stationsLimited =
     view.types.find((item) => item.type === type)?.total.unit === 'stations' && stations === null;
   const building = type === 'building';
 
   const enter = async () => {
     setError(null);
-    const result = await send(
-      enterRequest({ type, stations, when, at, clientKey, leave, leaveStations }),
-    );
+    const result = await tap({
+      kind: 'enter',
+      type,
+      stations,
+      now: when === 'now',
+      enteredAt: at,
+      leftAt: end?.at,
+      clientKey,
+      leave,
+      leaveStations,
+      replaces: refused?.id,
+    });
     if (result.ok) onClose();
     else setError(result.error);
   };
@@ -119,19 +159,27 @@ const TransportEnterDialog = ({
             ))}
           </TextField>
           {when === 'other' && (
-            <TextField
-              type="time"
-              label={t('gameTransportTime')}
-              value={time}
-              onChange={(event) => setTime(event.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
+            <TimeField label={t('gameTransportTime')} value={time} onChange={setTime} />
+          )}
+          {left && (
+            <TimeField
+              label={t(building ? 'gameTransportLeftBuilding' : 'gameTransportLeftRide')}
+              value={leftText}
+              onChange={setLeftText}
             />
           )}
           {problem ? (
             <Alert severity="error">{refusalText(t, problem)}</Alert>
           ) : (
             <TransportPreview
-              preview={enterPreview(view, { type, stations, leaveStations, at, live })}
+              preview={enterPreview(view, {
+                type,
+                stations,
+                leaveStations,
+                at,
+                leftAt: end?.at ?? null,
+                live,
+              })}
             />
           )}
           {blocked && <Alert severity="warning">{blocked}</Alert>}

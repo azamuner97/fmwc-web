@@ -1,111 +1,74 @@
 import { Fragment, useRef, useState } from 'react';
-import { useDispatch } from 'react-redux';
 import {
   Alert,
   Box,
   Button,
   Card,
   CardContent,
+  Chip,
   Divider,
   Snackbar,
   Stack,
   Typography,
 } from '@mui/material';
-import { gameActions } from '../store';
 import { snackBarDurationLongMs } from '../common/util/duration';
-import fetchOrThrow from '../common/util/fetchOrThrow';
-import {
-  formatCountdown,
-  gameMemberKey,
-  participantOverviewView,
-  requestGameSync,
-} from './gameView';
+import { formatCountdown, participantOverviewView, requestGameSync, serverNow } from './gameView';
 import {
   amountText,
   countsStations,
   enterBlockedReason,
   entryLabel,
-  leaveRequest,
   parseStations,
+  refusalText,
   stationsPreview,
-  stationsRequest,
-  transportErrorText,
   transportMembersView,
   transportTypeKey,
   transportView,
-  validGameTransport,
 } from './transportView';
+import { transportQueue } from './transportQueue';
 import { blockedButton, nameWithGroup } from './gameText';
 import useGameTranslation from './useGameTranslation';
 import useNow from './useNow';
 import TransportIcon from './TransportIcon';
 import TransportEnterDialog from './TransportEnterDialog';
+import TransportQueueNotes from './TransportQueueNotes';
 import TransportEntries, {
   StationsField,
   TransportEntryList,
   TransportPreview,
 } from './TransportEntries';
 
-// Without an answer for this long, the buttons are free again; a repeated tap makes no second entry.
-const REQUEST_TIMEOUT_MS = 15000;
-
 const blockedTexts = {
   stopped: 'gameReasonStopped',
   caught: 'gameReasonCaught',
 };
 
-const sendRequest = async ({ method, url, body }) => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const response = await fetchOrThrow(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    return await response.json();
-  } finally {
-    clearTimeout(timer);
-  }
-};
-
 /**
- * Sends one request at a time: `send(request)` gives `{ ok }` or `{ ok: false, error }` with the reason as text.
- * The answer is the new state, which shows at once.
+ * Sends one tap at a time: `tap(action)` (see addTap in transportQueue.js) gives `{ ok }`, also when the tap waits for
+ * a connection, or `{ ok: false, error }` with the reason as text.
  */
-const useTransportRequests = (game, membership) => {
-  const dispatch = useDispatch();
+const useTransportTaps = (offsetMs) => {
   const t = useGameTranslation();
   const [busy, setBusy] = useState(false);
   // A second tap can come before the buttons are drawn as blocked.
   const sendingRef = useRef(false);
 
-  const send = async (request) => {
+  const tap = async (action) => {
+    // The time of the tap, however long the first attempt takes.
+    const at = serverNow(offsetMs);
     if (sendingRef.current) return { ok: false, error: null };
     sendingRef.current = true;
     setBusy(true);
     try {
-      const transport = await sendRequest(request);
-      if (validGameTransport(transport)) {
-        dispatch(
-          gameActions.refreshTransport({
-            key: game.key,
-            memberKey: gameMemberKey(membership),
-            transport,
-          }),
-        );
-      }
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: transportErrorText(t, error) };
+      const { ok, refusal } = await transportQueue.tap({ ...action, at });
+      return ok ? { ok } : { ok, error: refusalText(t, refusal) };
     } finally {
       sendingRef.current = false;
       setBusy(false);
       requestGameSync();
     }
   };
-  return { busy, send };
+  return { busy, tap };
 };
 
 const overColor = (over) => (over ? 'error.main' : 'text.secondary');
@@ -161,7 +124,7 @@ const timeText = (t, open) => {
 const storedStations = (entry) => (entry?.stations == null ? '' : String(entry.stations));
 
 /** The open ride or visit: elapsed time, limit, stations (`text`), and leaving in one tap. */
-const OpenEntry = ({ view, text, onText, blocked, busy, send, onChangeLine, onBlocked }) => {
+const OpenEntry = ({ view, text, onText, blocked, busy, tap, onChangeLine, onBlocked }) => {
   const t = useGameTranslation();
   const { open } = view;
   const [error, setError] = useState(null);
@@ -169,9 +132,9 @@ const OpenEntry = ({ view, text, onText, blocked, busy, send, onChangeLine, onBl
   const changed = stations !== open.stations;
   const building = open.type === 'building';
 
-  const submit = async (request) => {
+  const submit = async (action) => {
     setError(null);
-    const result = await send(request);
+    const result = await tap({ ...action, entry: open, stations });
     if (result.ok) onText(null);
     else setError(result.error);
   };
@@ -186,6 +149,9 @@ const OpenEntry = ({ view, text, onText, blocked, busy, send, onChangeLine, onBl
             {[amountText(t, open.total.amount), timeText(t, open)].filter(Boolean).join(' · ')}
           </Typography>
           <VisitLimit total={open.total} />
+          {open.notSent && (
+            <Chip size="small" variant="outlined" label={t('gameTransportNotSent')} />
+          )}
         </Box>
         <Typography sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
           {formatCountdown(open.countedSeconds * 1000)}
@@ -207,7 +173,7 @@ const OpenEntry = ({ view, text, onText, blocked, busy, send, onChangeLine, onBl
                 size="large"
                 variant="outlined"
                 disabled={busy}
-                onClick={() => submit(stationsRequest(open, stations))}
+                onClick={() => submit({ kind: 'stations' })}
               >
                 {t('sharedSave')}
               </Button>
@@ -239,7 +205,7 @@ const OpenEntry = ({ view, text, onText, blocked, busy, send, onChangeLine, onBl
           variant="contained"
           disabled={busy}
           sx={{ flex: 1 }}
-          onClick={() => submit(leaveRequest(open, stations))}
+          onClick={() => submit({ kind: 'leave', now: true })}
         >
           {t(building ? 'gameTransportLeaveBuilding' : 'gameTransportLeaveRide')}
         </Button>
@@ -252,13 +218,26 @@ const OpenEntry = ({ view, text, onText, blocked, busy, send, onChangeLine, onBl
 const ParticipantTransport = ({ game, membership }) => {
   const t = useGameTranslation();
   const now = useNow();
-  const { busy, send } = useTransportRequests(game, membership);
+  const { busy, tap } = useTransportTaps(game.offsetMs);
   const [entering, setEntering] = useState(null);
   // The stations typed for the open entry and not saved yet; without them the field follows the stored number.
-  const [draft, setDraft] = useState({ entryId: null, text: null });
+  const [draft, setDraft] = useState({ ref: null, text: null });
   const [blockedNote, setBlockedNote] = useState({ open: false, text: '' });
-  const view = transportView(game.transport, game.offsetMs, now);
-  if (!view) return null;
+  const view = transportView(game.transport, game.offsetMs, now, game.transportQueue);
+  // Without a connection the previews don't promise a live ping "at once" either.
+  if (view && game.statusError) view.waiting = true;
+  const notes = (
+    <TransportQueueNotes
+      queue={game.transportQueue}
+      transport={game.transport}
+      view={view}
+      now={now}
+      busy={busy}
+      tap={tap}
+    />
+  );
+  // A notice also shows when there is nothing else left, for example after a reset.
+  if (!view) return notes;
 
   const { open } = view;
   const reason = enterBlockedReason({
@@ -270,11 +249,12 @@ const ParticipantTransport = ({ game, membership }) => {
   const blocked = reason ? t(blockedTexts[reason]) : null;
   const onBlocked = (text) => setBlockedNote({ open: true, text });
   const stationsText =
-    draft.entryId === open?.id && draft.text !== null ? draft.text : storedStations(open);
+    draft.ref === open?.ref && draft.text !== null ? draft.text : storedStations(open);
   const others = view.types.filter((item) => item.type !== open?.type);
 
   return (
     <>
+      {notes}
       {(open || others.length > 0) && (
         <Card variant="outlined">
           <CardContent sx={{ pb: 0 }}>
@@ -283,13 +263,13 @@ const ParticipantTransport = ({ game, membership }) => {
           <Box sx={{ py: 1 }}>
             {open && (
               <OpenEntry
-                key={open.id}
+                key={open.ref}
                 view={view}
                 blocked={blocked}
                 busy={busy}
-                send={send}
+                tap={tap}
                 text={stationsText}
-                onText={(text) => setDraft({ entryId: open.id, text })}
+                onText={(text) => setDraft({ ref: open.ref, text })}
                 onChangeLine={() => setEntering(open.type)}
                 onBlocked={onBlocked}
               />
@@ -315,7 +295,7 @@ const ParticipantTransport = ({ game, membership }) => {
           />
         </Card>
       )}
-      <TransportEntries view={view} busy={busy} send={send} />
+      <TransportEntries view={view} busy={busy} tap={tap} />
       {entering && (
         <TransportEnterDialog
           view={view}
@@ -324,7 +304,7 @@ const ParticipantTransport = ({ game, membership }) => {
           initialLeaveText={stationsText}
           blocked={blocked}
           busy={busy}
-          send={send}
+          tap={tap}
           onClose={() => setEntering(null)}
         />
       )}

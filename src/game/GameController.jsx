@@ -7,6 +7,7 @@ import {
   GAME_INVALIDATIONS,
   gameAccountKey,
   gameMemberKey,
+  holdsJokers,
   readsJokers,
   listenGameSync,
   selectGameMembership,
@@ -15,6 +16,9 @@ import {
   validGameStatus,
 } from './gameView';
 import { readsTransport, validGameTransport } from './transportView';
+import { QUEUE_RETRY_MS, transportQueue } from './transportQueue';
+import { gameNotificationHistoryKey } from '../main/gameNotificationHistory';
+import useGameMembership from './useGameMembership';
 
 const REQUEST_LIMIT = 30;
 // Without a live connection nothing announces changes, so the member endpoints are read more often.
@@ -34,12 +38,24 @@ const loadTransport = async (member, options) => {
   return transport;
 };
 
+// The generation of the member's notifications changes when the game is reset; null while it is not read yet.
+const notificationGeneration = (state) => {
+  const { key, generation } = state.gameNotifications;
+  const own = gameNotificationHistoryKey(
+    window.location.origin,
+    selectGameMembership(state),
+    generation,
+  );
+  return own !== null && own === key ? generation : null;
+};
+
 /**
  * Keeps the game store current for every signed-in account except administrators. Membership comes only from
  * /api/game-status (403 means none); the member's requests, jokers, timetable and rides are read once the status
  * names a member, and again on the server's game invalidations and reconnects (through requestGameSync), when the app
  * returns to the foreground, and periodically as a fallback. Accounts without membership keep asking at the same
- * interval, so a membership bound later shows up.
+ * interval, so a membership bound later shows up. It also opens the queue of a player's or supporter's saved taps and
+ * sends it whenever there may be a connection again, on every page of the app.
  */
 const GameController = () => {
   const dispatch = useDispatch();
@@ -49,6 +65,7 @@ const GameController = () => {
   const socketRef = useRef(socket);
   socketRef.current = socket;
   const key = gameAccountKey(user);
+  const memberKey = gameMemberKey(useGameMembership());
 
   useEffect(() => {
     dispatch(gameActions.reset(key));
@@ -123,6 +140,8 @@ const GameController = () => {
         const after = gameMemberKey(membership());
         // A new member (or the first status) needs its own details at once.
         if (after && after !== before) detailsScheduler.schedule();
+        // The server answered, so there is a connection.
+        transportQueue.flush();
       },
       fail: (error) => {
         if (error.name !== 'AbortError')
@@ -148,6 +167,7 @@ const GameController = () => {
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onVisibility);
+    window.addEventListener('online', schedule);
     return () => {
       controller.abort();
       statusScheduler.cancel();
@@ -156,8 +176,30 @@ const GameController = () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', onVisibility);
+      window.removeEventListener('online', schedule);
     };
   }, [dispatch, store, key]);
+
+  useEffect(() => {
+    const member = selectGameMembership(store.getState());
+    if (!key || !memberKey || !holdsJokers(member?.role)) return undefined;
+    transportQueue.open(member, {
+      onChange: (queue) => dispatch(gameActions.queueChanged({ key, memberKey, queue })),
+      onTransport: (transport) =>
+        dispatch(gameActions.refreshTransport({ key, memberKey, transport })),
+      generation: () => notificationGeneration(store.getState()),
+    });
+    const onStorage = (event) => transportQueue.storageChanged(event.key);
+    const interval = setInterval(transportQueue.flush, QUEUE_RETRY_MS);
+    window.addEventListener('online', transportQueue.flush);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      transportQueue.open(null);
+      clearInterval(interval);
+      window.removeEventListener('online', transportQueue.flush);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [dispatch, store, key, memberKey]);
 
   return null;
 };

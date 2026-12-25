@@ -63,10 +63,13 @@ const App = () => {
         if (response.ok) {
           dispatch(sessionActions.updateUser(await response.json()));
         } else {
-          window.sessionStorage.setItem(
-            'postLogin',
-            window.location.pathname + window.location.search,
-          );
+          // A page that lost its sign-in may be on the login page already; coming back there would look like a failure.
+          if (window.location.pathname !== '/login') {
+            window.sessionStorage.setItem(
+              'postLogin',
+              window.location.pathname + window.location.search,
+            );
+          }
           navigate(newServer ? '/register' : '/login', { replace: true });
         }
       }

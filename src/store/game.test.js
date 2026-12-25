@@ -201,3 +201,24 @@ test('rides come with the details, and the answer to an own tap shows at once', 
   );
   assert.equal(state.transport, null, 'another member never sees them');
 });
+
+test('the queue of saved taps belongs to the member and goes with them', () => {
+  const queue = { version: 1, memberId: 40, items: [], notices: [] };
+  let state = gameReducer(undefined, gameActions.reset('5'));
+  state = gameReducer(state, gameActions.queueChanged({ key: '5', memberKey, queue }));
+  assert.equal(state.transportQueue, null, 'it waits for the status that names the member');
+  state = gameReducer(
+    state,
+    gameActions.refreshStatus({ key: '5', status: status(), offsetMs: 0 }),
+  );
+  state = gameReducer(state, gameActions.queueChanged({ key: '5', memberKey, queue }));
+  assert.deepEqual(state.transportQueue, queue);
+  assert.deepEqual(
+    gameReducer(state, gameActions.queueChanged({ key: '6', memberKey, queue: null }))
+      .transportQueue,
+    queue,
+    'another account is ignored',
+  );
+  state = gameReducer(state, gameActions.noMembership({ key: '5' }));
+  assert.equal(state.transportQueue, null);
+});

@@ -245,7 +245,7 @@ const transportRow = ({ open }) => {
     severity = 'orange';
   }
   return row({
-    id: `transport:${open.id}`,
+    id: `transport:${open.ref}`,
     severity,
     icon: open.type,
     title: part('gameTransportEntrySince', {
@@ -253,6 +253,7 @@ const transportRow = ({ open }) => {
       time: clock(open.enteredAt),
     }),
     detail: [
+      open.notSent ? part('gameTransportNotSent') : null,
       open.total.allowed === null ? null : valuePart({ amount: open.total.amount }),
       open.stationsMissing ? part('gameTransportStationsMissing') : null,
       open.timeUp ? part('gameTransportTimeUp') : null,
@@ -275,6 +276,7 @@ const participantRows = ({
   jokers,
   timetable,
   transport,
+  transportQueue,
 }) => {
   const roster = new Map(participantOverviewView(status).map((item) => [item.memberId, item]));
   if (roster.get(memberId)?.caught) {
@@ -527,7 +529,7 @@ const participantRows = ({
     );
   }
 
-  const ownTransport = transportView(transport, offsetMs, now);
+  const ownTransport = transportView(transport, offsetMs, now, transportQueue);
   if (ownTransport?.open) rows.push(transportRow(ownTransport));
 
   // P8: a live relay until its deadline, otherwise the newest one-off relay for RELAY_ROW_MS (PD4).
@@ -945,7 +947,7 @@ const sortRows = (rows) =>
  * while the game runs). A caught participant gets only P1. `remainingMs` is 0 once a deadline has passed; the
  * row stays until the next status read replaces it. `now` is this device's time, `offsetMs` the server clock's
  * lead; `circles` are the proximity circles in the store (hunters and spectators), `transport` the stored answer of
- * /api/game-transport.
+ * /api/game-transport and `transportQueue` the taps that are not sent yet.
  */
 export const nowRows = ({
   role,
@@ -959,6 +961,7 @@ export const nowRows = ({
   jokers = null,
   timetable = [],
   transport = null,
+  transportQueue = null,
 } = {}) => {
   const empty = { caught: false, rows: [], visible: [], hidden: 0, info: null };
   if (!status || typeof status !== 'object') return empty;
@@ -974,6 +977,7 @@ export const nowRows = ({
     jokers,
     timetable,
     transport,
+    transportQueue,
   };
   let result;
   if (holdsJokers(role)) result = participantRows(input);

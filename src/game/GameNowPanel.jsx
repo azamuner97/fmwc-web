@@ -177,6 +177,7 @@ const GameNowPanel = ({ game, socket, membership }) => {
           jokers: game.jokers,
           timetable: game.timetable,
           transport: game.transport,
+          transportQueue: game.transportQueue,
         })
       : { rows: [], visible: [], hidden: 0, info: null };
   const shown = expanded ? rows : visible;

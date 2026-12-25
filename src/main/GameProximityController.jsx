@@ -94,7 +94,9 @@ const GameProximityController = () => {
         dispatch(gameProximityActions.refresh({ memberKey, circles }));
       },
       fail: (error) => {
-        if (error.name !== 'AbortError') dispatch(errorsActions.push(error.message));
+        // Without a connection (TypeError) the next refresh is seconds away, and one message each would pile up.
+        if (!['AbortError', 'TypeError'].includes(error.name))
+          dispatch(errorsActions.push(error.message));
       },
     });
     const unsubscribe = subscribeProximitySync(scheduler.schedule);

@@ -12,8 +12,8 @@ import {
   enterRequest,
   enterTime,
   entryLabel,
-  isConnectionError,
   leaveRequest,
+  leaveTime,
   newClientKey,
   newerTransport,
   parseStations,
@@ -24,7 +24,6 @@ import {
   stationsInput,
   stationsPreview,
   stationsRequest,
-  transportErrorText,
   transportMembersView,
   transportView,
   validGameTransport,
@@ -646,6 +645,7 @@ test('requests: only what the member said is sent', () => {
     body: {},
   });
   assert.deepEqual(leaveRequest(open, 5).body, { stations: 5 });
+  assert.deepEqual(leaveRequest(open, 5, iso(-1)).body, { stations: 5, leftAt: iso(-1) });
   assert.deepEqual(leaveRequest({ id: 8, type: 'building', stations: null }, 5).body, {});
   assert.deepEqual(stationsRequest(open, null), {
     method: 'PUT',
@@ -655,11 +655,9 @@ test('requests: only what the member said is sent', () => {
 });
 
 const refused = (code, changes = {}) =>
-  new Error(
-    JSON.stringify({ message: 'Refused', errors: [{ code, message: 'English', ...changes }] }),
-  );
+  JSON.stringify({ message: 'Refused', errors: [{ code, message: 'English', ...changes }] });
 
-test('refusals are read from the body and worded in both languages', () => {
+test('refusals are read from the answer and worded in both languages', () => {
   for (const code of [
     'notRunning',
     'future',
@@ -670,42 +668,195 @@ test('refusals are read from the body and worded in both languages', () => {
     'caught',
     'changed',
     'gameStopped',
+    'noAccess',
+    'gone',
   ]) {
     for (const translate of [t, tDe]) {
-      const text = transportErrorText(translate, refused(code));
+      const text = refusalText(translate, refusalOf(refused(code)));
       assert.notEqual(text, 'English', code);
       assert.doesNotMatch(text, /[{}]|gameTransport|gameNow/, code);
     }
   }
   assert.equal(
-    transportErrorText(tDe, refused('openEntry', { entry: entry({ leftAt: null }) })),
+    refusalText(tDe, refusalOf(refused('openEntry', { entry: entry({ leftAt: null }) }))),
     `Du hast noch einen offenen Eintrag (ÖV seit ${formatClock(iso(-20))}). Beende ihn zuerst.`,
   );
   assert.equal(
-    transportErrorText(t, refused('overlap', { entry: { id: 7 } })),
+    refusalText(t, refusalOf(refused('overlap', { entry: { id: 7 } }))),
     'This time overlaps with another entry.',
     'an incomplete entry is not named',
   );
-  assert.equal(transportErrorText(t, refused('limitInUse')), 'English');
-  assert.equal(transportErrorText(t, refused('unknown', { message: '' })), 'Refused');
-  assert.equal(refusalOf(new Error('<html>')), null);
-  assert.equal(refusalOf(new Error('{"errors":[]}')), null);
-  assert.equal(refusalOf(new Error('null')), null);
-  assert.equal(
-    transportErrorText(t, new Error('<html>502</html>')),
-    'That did not work. Please try again.',
-  );
+  assert.equal(refusalText(t, refusalOf(refused('limitInUse'))), 'English');
+  assert.equal(refusalText(t, refusalOf(refused('unknown', { message: '' }))), 'Refused');
+  for (const text of ['<html>', '{"errors":[]}', 'null', undefined]) {
+    assert.equal(refusalOf(text), null);
+  }
+  assert.equal(refusalText(t, { code: null }), 'That did not work. Please try again.');
 });
 
-test('no answer is a connection problem, not a refusal', () => {
-  const aborted = new Error('aborted');
-  aborted.name = 'AbortError';
-  assert.ok(isConnectionError(new TypeError('Failed to fetch')));
-  assert.ok(isConnectionError(aborted));
-  assert.ok(!isConnectionError(refused('caught')));
+const queued = (changes = {}) => ({
+  id: 'k1',
+  kind: 'enter',
+  state: 'waiting',
+  at: iso(-5),
+  type: 'publicTransport',
+  enteredAt: iso(-5),
+  leftAt: null,
+  stations: 3,
+  leave: null,
+  entryId: null,
+  answeredAt: null,
+  tried: [],
+  directUntil: null,
+  ...changes,
+});
+const withQueue = (value, items, seconds = 0) =>
+  transportView(transport(value), 0, NOW + seconds * 1000, { items });
+
+test('a saved Enter counts like an entry: rides, stations and the limit', () => {
+  const stations = {
+    types: [stationsType],
+    totals: [total('publicTransport', 'stations', { allowed: 6, used: 4, rides: 1, stations: 4 })],
+    entries: [entry()],
+  };
+  let shown = withQueue(stations, [queued()], 10);
+  assert.equal(shown.waiting, true);
+  assert.equal(amountOf(shown.types[0]), '7 of 6 stations');
+  assert.deepEqual(
+    [shown.open.id, shown.open.ref, shown.open.notSent, shown.open.over],
+    ['k1', 'k1', true, true],
+  );
+  assert.equal(shown.open.countedSeconds, 310);
+  assert.equal(shown.entries[1].over, false, 'the ride before is within the limit');
+  assert.equal(shown.entries[1].notSent, false);
+  shown = withQueue(stations, [queued({ stations: null })]);
+  assert.equal(shown.open.stationsMissing, true);
+  assert.equal(shown.open.over, false);
+
+  // Refused, sent long ago, or still on its way: no entry.
+  for (const changes of [
+    { state: 'refused' },
+    { state: 'sent', entryId: 8, answeredAt: iso(-4) },
+    { directUntil: NOW + 5000 },
+    { entryId: 8, answeredAt: iso(-1), tried: [3] },
+  ]) {
+    assert.equal(withQueue(stations, [queued(changes)]).entries.length, 1);
+  }
+  // Sent by another page, and not read here yet.
+  shown = withQueue(stations, [queued({ state: 'sent', entryId: 8, answeredAt: iso(1) })]);
+  assert.deepEqual([shown.open.id, shown.open.ref, shown.open.notSent], [8, 'k1', false]);
+  assert.equal(shown.waiting, false);
+
+  const rides = {
+    types: [{ type: 'taxi', unit: 'rides', onExceeded: 'automatic' }],
+    totals: [total('taxi', 'rides', { allowed: 1, used: 1, rides: 1 })],
+    entries: [entry({ type: 'taxi', stations: null })],
+  };
+  shown = withQueue(rides, [queued({ type: 'taxi', stations: undefined })]);
+  assert.equal(amountOf(shown.types[0]), '2 of 1 ride');
+  assert.equal(shown.open.over, true);
+  assert.equal(shown.entries[1].over, false);
+});
+
+test("a saved visit's time runs, and passes the limit while nothing is sent", () => {
+  const building = (used) => ({
+    types: [buildingType],
+    totals: [
+      total('building', 'minutes', { allowed: 1800, used, countedSeconds: used, visitLimit: 1200 }),
+    ],
+  });
+  const visit = queued({ type: 'building', stations: undefined });
+  let shown = withQueue(building(1000), [visit], 60);
+  assert.equal(shown.open.countedSeconds, 360);
+  assert.equal(shown.open.leftSeconds, 440);
+  assert.equal(shown.open.limitAt, iso(1, 440));
+  assert.equal(amountText(t, shown.open.total.amount), '22 of 30 min');
+  shown = withQueue(building(1000), [visit], 500);
+  assert.deepEqual([shown.open.timeUp, shown.open.over, shown.open.leftSeconds], [true, true, 0]);
+  shown = withQueue(building(0), [visit], 900);
+  assert.equal(shown.open.timeUp, true, 'the visit is up before the game');
+  shown = withQueue(building(1000), [{ ...visit, leftAt: iso(-1) }], 500);
+  assert.equal(shown.open, null);
+  assert.equal(shown.entries[0].countedSeconds, 240);
+  assert.equal(shown.entries[0].over, false);
+  assert.equal(shown.types[0].total.used, 1240);
+});
+
+test('a saved Leave stops the clock of the entry at its time', () => {
+  const leave = queued({ kind: 'change', entryId: 7, leftAt: iso(2), stations: undefined });
+  const shown = withQueue(inBuilding(), [leave], 600);
+  assert.equal(shown.open, null);
+  assert.deepEqual(
+    [shown.entries[0].countedSeconds, shown.entries[0].notSent, shown.entries[0].leftAt],
+    [720, true, iso(2)],
+  );
+  assert.equal(shown.types[0].total.used, 1620);
+  assert.equal(shown.types[0].total.exceeded, false);
+  // Read again after the person left, while the server still counts.
+  const later = withQueue(
+    inBuilding({}, { countedSeconds: 600 }),
+    [{ ...leave, leftAt: iso(-3) }],
+    10,
+  );
+  assert.equal(later.entries[0].countedSeconds, 420);
+  assert.equal(later.types[0].total.used, 1320);
+});
+
+test('while taps wait, a preview promises a live ping only once this is sent', () => {
+  const value = {
+    types: [stationsType, { type: 'taxi', unit: 'rides', onExceeded: 'operator' }],
+    totals: [
+      total('publicTransport', 'stations', { allowed: 6, used: 4, stations: 4, rides: 1 }),
+      total('taxi', 'rides', { allowed: 0, used: 0 }),
+    ],
+    entries: [entry()],
+  };
+  const shown = withQueue(value, [queued({ stations: 1 })]);
+  const options = { type: 'publicTransport', stations: 4, leaveStations: 1, at: shown.current };
   assert.equal(
-    transportErrorText(tDe, new TypeError('Failed to fetch')),
-    'Keine Verbindung. Versuch es nochmals.',
+    previewText(t, enterPreview(shown, options)),
+    'This makes 9 of 6 stations. A live ping to Tschugger starts once this is sent.',
+  );
+  assert.equal(stationsPreview(shown, shown.open, 9).consequence, 'whenSent');
+  assert.equal(enterPreview(shown, { ...options, type: 'taxi' }).consequence, 'operator');
+});
+
+test('a refused tap entered again: its end, its exact times, and what it would make', () => {
+  const shown = view({
+    types: [stationsType, { ...buildingType }],
+    totals: [
+      total('publicTransport', 'stations', { allowed: 6, used: 4 }),
+      total('building', 'minutes', { allowed: 1800, used: 1500, visitLimit: 1200 }),
+    ],
+    entries: [entry({ id: 1, enteredAt: iso(-30), leftAt: iso(-20) })],
+  });
+  const original = { time: clockInput(NOW - 15 * 60000), at: NOW - 15 * 60000 + 20000 };
+  assert.equal(
+    enterTime(shown, { when: 'other', time: original.time, original }).at,
+    original.at,
+    'an unchanged time keeps its seconds',
+  );
+  const ended = (minutes, enteredAt = original.at) =>
+    leaveTime(shown, { enteredAt, time: clockInput(NOW + minutes * 60000) }).problem;
+  assert.equal(ended(-5), null);
+  assert.equal(ended(-15).code, 'order');
+  assert.equal(ended(5).code, 'future');
+  assert.equal(ended(-5, NOW - 40 * 60000).code, 'overlap');
+  assert.equal(leaveTime(shown, { enteredAt: original.at, time: '' }).problem.code, 'noTime');
+
+  const finished = (type, from, to, stations) =>
+    previewText(
+      t,
+      enterPreview(shown, { type, stations, at: NOW + from * 60000, leftAt: NOW + to * 60000 }),
+    );
+  assert.equal(
+    finished('publicTransport', -15, -5, 3),
+    'This makes 7 of 6 stations. The operator decides about a penalty.',
+  );
+  assert.equal(finished('building', -15, -11), 'This makes 29 of 30 min.');
+  assert.equal(
+    finished('building', -15, -5),
+    'This makes 35 of 30 min. The operator decides about a penalty.',
   );
 });
 
@@ -731,6 +882,7 @@ test('English and German have the same texts with the same placeholders', () => 
   }
   const files = ['transportView.js', 'gameNow.js', 'gameText.js', 'TransportCard.jsx']
     .concat(['TransportEntries.jsx', 'TransportEnterDialog.jsx'])
+    .concat(['transportQueue.js', 'TransportQueueNotes.jsx'])
     .map((name) => readFileSync(new URL(name, import.meta.url), 'utf8'))
     .join('\n');
   const used = new Set(

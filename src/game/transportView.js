@@ -2,6 +2,7 @@
 // with their limits. The server counts and decides; this module only lets its values tick on this device between
 // two answers, previews what a new entry or another number of stations would make, and words amounts and refusals.
 // Amounts in minutes are seconds here and on the wire, and become whole minutes only in amountView.
+// Taps that are not sent yet (transportQueue.js) are laid over the server's answer by projectTransport.
 
 import { formatClock, gameMemberKey, positiveId, serverNow } from './gameView.js';
 
@@ -21,12 +22,19 @@ const FUTURE_TOLERANCE_MS = 60 * 1000;
 // A time of day that lies ahead means yesterday's only shortly after midnight; otherwise it is a slip.
 const YESTERDAY_LIMIT_MS = 12 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
+// A first attempt without an answer may be stored already, with the server's own time, shortly after the tap.
+const LOST_ANSWER_EARLY_MS = 2 * 1000;
+const LOST_ANSWER_LATE_MS = 30 * 1000;
+// No first attempt takes longer; a mark further ahead comes from a clock that was set back.
+const MAX_DIRECT_MS = MINUTE_MS;
 
 const list = (value) => (Array.isArray(value) ? value : []);
-const timeOf = (value) => {
+/** An ISO time in milliseconds, or null. */
+export const timeOf = (value) => {
   const time = typeof value === 'string' ? Date.parse(value) : NaN;
   return Number.isFinite(time) ? time : null;
 };
+const isoOf = (time) => new Date(time).toISOString();
 const amountOf = (value) => (Number.isFinite(value) && value >= 0 ? value : null);
 const stationsOf = (value) =>
   Number.isSafeInteger(value) && value >= 0 && value <= MAX_STATIONS ? value : null;
@@ -133,14 +141,185 @@ export const entryLabel = (t, entry) =>
 
 // State --------------------------------------------------------------------------------------------------
 
+// An entry that only this phone knows has the key of its tap instead of the server's ID.
+const localEntry = (entry) => entry.queued === true && typeof entry.id === 'string';
+
 const validEntry = (entry) =>
   Boolean(
     entry &&
-    positiveId(entry.id) &&
+    (positiveId(entry.id) || localEntry(entry)) &&
     TRANSPORT_TYPES.includes(entry.type) &&
     timeOf(entry.enteredAt) !== null &&
     (entry.leftAt == null || timeOf(entry.leftAt) !== null),
   );
+
+const ownMember = (transport) =>
+  list(transport?.members).find((item) => item?.memberId === transport.memberId);
+
+/** The signed-in member's own entries as the server answered them. */
+export const ownEntries = (transport) => list(ownMember(transport)?.entries).filter(validEntry);
+
+/** Whether a tap's first attempt is still on its way (`now` is this device's time): it shows only afterwards. */
+export const isDirect = (item, now) =>
+  Number.isFinite(item.directUntil) &&
+  item.directUntil > now &&
+  item.directUntil - now <= MAX_DIRECT_MS;
+
+const amountsOf = (entries, type) => {
+  const own = entries.filter((entry) => entry.type === type);
+  const sum = (value) => own.reduce((result, entry) => result + value(entry), 0);
+  return {
+    rides: own.length,
+    stations: sum((entry) => stationsOf(entry.stations) ?? 0),
+    missingStations: countsStations(type)
+      ? sum((entry) => (stationsOf(entry.stations) === null ? 1 : 0))
+      : 0,
+    countedSeconds: sum((entry) => amountOf(entry.countedSeconds) ?? 0),
+  };
+};
+
+/**
+ * From when each entry of a type is above the limit, and when an open one's time is up, as the server counts. `used` is
+ * what is used beside these entries.
+ */
+const markLimits = (entries, unit, total, end, running, used) => {
+  const allowed = unit === 'unlimited' ? null : amountOf(total.allowed);
+  const visitLimit = unit === 'minutes' ? amountOf(total.visitLimit) : null;
+  let sum = used;
+  for (const entry of entries.sort((a, b) => timeOf(a.enteredAt) - timeOf(b.enteredAt))) {
+    const open = entry.leftAt == null;
+    entry.overFrom = null;
+    entry.timeLimitAt = null;
+    if (unit === 'minutes') {
+      const limits = [allowed === null ? null : allowed - sum, visitLimit].filter(
+        (value) => value !== null,
+      );
+      if (limits.length) {
+        const rest = Math.min(...limits) - entry.countedSeconds;
+        const reached = (open ? end : timeOf(entry.leftAt)) + rest * 1000;
+        const reachedAt = isoOf(Math.max(reached, timeOf(entry.enteredAt)));
+        if (open ? rest <= 0 : rest < 0) entry.overFrom = reachedAt;
+        if (open && running) entry.timeLimitAt = reachedAt;
+      }
+      sum += entry.countedSeconds;
+    } else {
+      sum += unit === 'stations' ? (stationsOf(entry.stations) ?? 0) : 1;
+      if (allowed !== null && sum > allowed) entry.overFrom = entry.enteredAt;
+    }
+  }
+};
+
+/**
+ * The server's answer as it would be if the saved taps in `queue` had arrived: entries they add, end or change
+ * (`queued`), and totals and limits counted with them up to now. Refused taps change nothing. A tap that did arrive
+ * counts until an answer is at least as new as its own (another page may have sent it).
+ */
+export const projectTransport = (transport, queue, offsetMs, now = Date.now()) => {
+  const own = ownMember(transport);
+  const answered = timeOf(transport?.serverTime);
+  const unknown = (item) => timeOf(item.answeredAt) > answered;
+  const items = list(queue?.items).filter((item) =>
+    item.state === 'waiting' ? !isDirect(item, now) : item.state === 'sent' && unknown(item),
+  );
+  if (!own || !items.length) return transport;
+
+  const end = Math.max(answered, serverNow(offsetMs, now));
+  const running = transport.running === true;
+  const stored = list(own.entries).filter(validEntry);
+  const entries = stored.map((entry) => ({ ...entry }));
+  // Time counts only while the game runs; when it stopped in between is not known here.
+  const countUntil = (entry, time) => {
+    const counted = amountOf(entry.countedSeconds) ?? 0;
+    entry.countedSeconds = running
+      ? Math.max(0, Math.floor(counted + (time - answered) / 1000))
+      : counted;
+  };
+  const touched = new Set();
+  const change = (entry, item, { leftAt, stations }) => {
+    if (leftAt && entry.leftAt == null) {
+      if (!entry.local) countUntil(entry, timeOf(leftAt));
+      entry.leftAt = leftAt;
+    }
+    if (stations !== undefined && countsStations(entry.type)) entry.stations = stations;
+    if (item.state === 'waiting') entry.queued = true;
+    touched.add(entry.type);
+  };
+  for (const item of items) {
+    let entry = item.entryId ? entries.find((candidate) => candidate.id === item.entryId) : null;
+    if (!entry && item.kind === 'enter' && !item.entryId && item.tried.length) {
+      entry = entries.find((candidate) => {
+        const later = timeOf(candidate.enteredAt) - timeOf(item.enteredAt);
+        return (
+          !candidate.local &&
+          candidate.type === item.type &&
+          candidate.createdBy === 'member' &&
+          later >= -LOST_ANSWER_EARLY_MS &&
+          later <= LOST_ANSWER_LATE_MS
+        );
+      });
+      // Further taps on it belong to the saved one, whose key the server knows.
+      if (entry) entry.id = item.id;
+    }
+    if (entry) change(entry, item, item);
+    // An entry the server knew and no longer names was deleted.
+    else if (item.kind === 'enter' && (!item.entryId || unknown(item))) {
+      const previous =
+        item.leave && entries.find((candidate) => candidate.id === item.leave.entryId);
+      if (previous) {
+        change(previous, item, { leftAt: item.enteredAt, stations: item.leave.stations });
+      }
+      const last = timeOf(item.leftAt) ?? end;
+      const until = running ? last : Math.min(last, answered);
+      entries.push({
+        id: item.entryId ?? item.id,
+        type: item.type,
+        enteredAt: item.enteredAt,
+        leftAt: item.leftAt,
+        stations: item.stations ?? null,
+        countedSeconds: Math.max(0, Math.floor((until - timeOf(item.enteredAt)) / 1000)),
+        createdBy: 'member',
+        local: true,
+        queued: item.state === 'waiting',
+      });
+      touched.add(item.type);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.leftAt == null && !entry.local) countUntil(entry, end);
+  }
+  const totals = TRANSPORT_TYPES.map((type) => {
+    const total = list(own.totals).find((item) => item?.type === type) ?? {};
+    const unit = list(transport.types).find((item) => item?.type === type)?.unit ?? 'unlimited';
+    const before = amountsOf(stored, type);
+    const after = amountsOf(entries, type);
+    const added = (name) => Math.max(0, (amountOf(total[name]) ?? 0) + after[name] - before[name]);
+    const counted = { rides: 'rides', stations: 'stations', minutes: 'countedSeconds' }[unit];
+    if (touched.has(type)) {
+      const typed = entries.filter((entry) => entry.type === type);
+      const beside = counted ? Math.max(0, (amountOf(total.used) ?? 0) - before[counted]) : 0;
+      markLimits(typed, unit, total, end, running, beside);
+    }
+    return {
+      ...total,
+      type,
+      rides: added('rides'),
+      stations: added('stations'),
+      missingStations: added('missingStations'),
+      countedSeconds: added('countedSeconds'),
+      used:
+        amountOf(total.used) === null || !counted
+          ? null
+          : Math.max(0, total.used + after[counted] - before[counted]),
+    };
+  });
+  return {
+    ...transport,
+    serverTime: isoOf(end),
+    members: transport.members.map((member) =>
+      member === own ? { ...member, totals, entries } : member,
+    ),
+  };
+};
 
 /** A type's use at `tick` seconds after the answer, with the unit it is shown in. */
 const totalView = (type, unit, total, open, tick) => {
@@ -170,13 +349,21 @@ const totalView = (type, unit, total, open, tick) => {
   };
 };
 
-const memberView = (transport, member, offsetMs, now) => {
+// The newest first; an entry only this phone knows is newer than any the server knows.
+const newestFirst = (a, b) => {
+  const later = timeOf(b.enteredAt) - timeOf(a.enteredAt);
+  if (later) return later;
+  if (typeof a.id === 'number' && typeof b.id === 'number') return b.id - a.id;
+  return (typeof a.id === 'number') - (typeof b.id === 'number');
+};
+
+const memberView = (transport, member, offsetMs, now, refs = new Map()) => {
   const current = serverNow(offsetMs, now);
   // Time counts only while the game runs.
   const tick = transport.running
     ? Math.max(0, Math.floor((current - timeOf(transport.serverTime)) / 1000))
     : 0;
-  const raw = list(member.entries).filter(validEntry);
+  const raw = list(member.entries).filter(validEntry).sort(newestFirst);
   const openEntry = raw.find((entry) => entry.leftAt == null) ?? null;
   const active = new Map(
     transport.types
@@ -197,31 +384,32 @@ const memberView = (transport, member, offsetMs, now) => {
   );
   const missing = (entry) =>
     active.get(entry.type)?.unit === 'stations' && stationsOf(entry.stations) === null;
-  const entries = raw
-    .map((entry) => {
-      const open = entry.leftAt == null;
-      const overFrom = timeOf(entry.overFrom);
-      return {
-        id: entry.id,
-        type: entry.type,
-        enteredAt: entry.enteredAt,
-        leftAt: entry.leftAt ?? null,
-        open,
-        stations: countsStations(entry.type) ? stationsOf(entry.stations) : null,
-        stationsMissing: missing(entry),
-        countedSeconds: (amountOf(entry.countedSeconds) ?? 0) + (open ? tick : 0),
-        over: overFrom !== null && overFrom <= current,
-        addedByOperator: entry.createdBy === 'operator',
-        // Only a change by someone else says anything to the member.
-        changedBy:
-          typeof entry.changedBy === 'string' &&
-          entry.changedBy.trim() &&
-          entry.changedBy !== member.name
-            ? entry.changedBy
-            : null,
-      };
-    })
-    .sort((a, b) => timeOf(b.enteredAt) - timeOf(a.enteredAt) || b.id - a.id);
+  const entries = raw.map((entry) => {
+    const open = entry.leftAt == null;
+    const overFrom = timeOf(entry.overFrom);
+    return {
+      id: entry.id,
+      // Stays the same when an entry of this phone gets its ID from the server.
+      ref: refs.get(entry.id) ?? String(entry.id),
+      type: entry.type,
+      enteredAt: entry.enteredAt,
+      leftAt: entry.leftAt ?? null,
+      open,
+      stations: countsStations(entry.type) ? stationsOf(entry.stations) : null,
+      stationsMissing: missing(entry),
+      countedSeconds: (amountOf(entry.countedSeconds) ?? 0) + (open ? tick : 0),
+      over: overFrom !== null && overFrom <= current,
+      notSent: entry.queued === true,
+      addedByOperator: entry.createdBy === 'operator',
+      // Only a change by someone else says anything to the member.
+      changedBy:
+        typeof entry.changedBy === 'string' &&
+        entry.changedBy.trim() &&
+        entry.changedBy !== member.name
+          ? entry.changedBy
+          : null,
+    };
+  });
 
   let open = entries.find((entry) => entry.open) ?? null;
   if (open) {
@@ -275,12 +463,21 @@ const memberView = (transport, member, offsetMs, now) => {
 
 /**
  * The signed-in participant's rides and visits at `now`: the active types with their use and limit, the open entry
- * and all entries, newest first. Null when there is nothing to show: no active type and no entry, or no data.
+ * and all entries, newest first. The saved taps in `queue` count as if they had arrived; `waiting` says that there
+ * are some. Null when there is nothing to show: no active type and no entry, or no data.
  */
-export const transportView = (transport, offsetMs, now = Date.now()) => {
-  const member = list(transport?.members).find((item) => item?.memberId === transport.memberId);
+export const transportView = (transport, offsetMs, now = Date.now(), queue = null) => {
+  const projected = projectTransport(transport, queue, offsetMs, now);
+  const member = ownMember(projected);
   if (!member) return null;
-  const view = memberView(transport, member, offsetMs, now);
+  const items = list(queue?.items);
+  const refs = new Map(
+    items
+      .filter((item) => item.kind === 'enter' && item.entryId)
+      .map((item) => [item.entryId, item.id]),
+  );
+  const view = memberView(projected, member, offsetMs, now, refs);
+  view.waiting = items.some((item) => item.state === 'waiting' && !isDirect(item, now));
   return view.types.length || view.entries.length ? view : null;
 };
 
@@ -317,15 +514,37 @@ const timeOfDay = (time, current) => {
   return current - date.getTime() <= YESTERDAY_LIMIT_MS ? date.getTime() : today;
 };
 
+const chosenTime = (time, original, current) =>
+  original && original.time === time ? original.at : timeOfDay(time, current);
+
+/**
+ * When an entry that started at `enteredAt` (ms) ended, as a time of day: `{ at, problem }` like enterTime. `id` is
+ * the entry's own ID, if it exists already.
+ */
+export const leaveTime = (view, { id = null, enteredAt, time, original = null }) => {
+  const at = chosenTime(time, original, view.current);
+  if (at === null) return { at: null, problem: { code: 'noTime' } };
+  if (at > view.current + FUTURE_TOLERANCE_MS) return { at, problem: { code: 'future' } };
+  if (at <= enteredAt) return { at, problem: { code: 'order' } };
+  const overlap = view.entries.find(
+    (entry) =>
+      entry.id !== id &&
+      timeOf(entry.enteredAt) < at &&
+      (entry.leftAt === null || timeOf(entry.leftAt) > enteredAt),
+  );
+  return { at, problem: overlap ? { code: 'overlap', entry: overlap } : null };
+};
+
 /**
  * When a new entry starts, in server time: `{ at, problem }`. `when` is one of ENTER_TIMES and `time` the chosen
  * time of day ("14:05"). The problem (a refusal code, with the entry in the way) only covers what this device
- * knows; the server checks everything again.
+ * knows; the server checks everything again. `original` is the start of a refused tap as `{ time, at }`: as long as
+ * its time of day stays, so do its seconds and its day.
  */
-export const enterTime = (view, { when, time }) => {
+export const enterTime = (view, { when, time, original = null }) => {
   const { current, open, entries } = view;
   if (when === 'now') return { at: current, problem: null };
-  let at = when === 'other' ? timeOfDay(time, current) : current - when * MINUTE_MS;
+  let at = when === 'other' ? chosenTime(time, original, current) : current - when * MINUTE_MS;
   if (at === null) return { at: null, problem: { code: 'noTime' } };
   if (at > current + FUTURE_TOLERANCE_MS) return { at, problem: { code: 'future' } };
   if (when === 'other') {
@@ -343,31 +562,38 @@ export const enterTime = (view, { when, time }) => {
 
 // Previews -----------------------------------------------------------------------------------------------
 
-const consequenceOf = (onExceeded) => (onExceeded === 'automatic' ? 'live' : 'operator');
+// While taps wait for a connection, a live ping can only start when this one arrives too.
+const consequenceOf = (view, onExceeded) => {
+  if (onExceeded !== 'automatic') return 'operator';
+  return view.waiting ? 'whenSent' : 'live';
+};
 
 /**
  * What entering `type` at `at` would make: `{ amount, leftSeconds, exceeded, consequence }`. `exceeded` is null,
  * `limit` (rides or stations), `game` or `visit` (time used up); `consequence` is `live` (a live ping starts at
- * once), `continues` (the one of the open entry goes on) or `operator` (they decide). An open entry ends at the same
- * moment, with `leaveStations` (null: its stored number stays, as in `enterRequest`). `live` are the person's own
- * live pings (`status.live`). Null without anything to say.
+ * once), `whenSent` (as soon as this is sent), `continues` (the one of the open entry goes on) or `operator` (they
+ * decide). An open entry ends at the same moment, with `leaveStations` (null: its stored number stays, as in
+ * `enterRequest`). With `leftAt` the entry is finished already, so only the operator decides. `live` are the
+ * person's own live pings (`status.live`). Null without anything to say.
  */
 export const enterPreview = (
   view,
-  { type, stations = null, leaveStations = null, at, live = [] },
+  { type, stations = null, leaveStations = null, at, leftAt = null, live = [] },
 ) => {
   const item = view.types.find((entry) => entry.type === type);
   if (!item || at === null) return null;
   const { unit, used, allowed, visitLimit } = item.total;
   // With `Change line` the open entry has the same type, and its live ping moves on to the new ride.
-  const same = view.open?.type === type ? view.open : null;
+  const same = leftAt === null && view.open?.type === type ? view.open : null;
   const running =
     same !== null &&
     list(live).some(
       (item) => item?.source === 'penalty' && item.penaltyType === type && item.endsAt == null,
     );
   const result = (values) => {
-    const consequence = values.exceeded ? consequenceOf(item.onExceeded) : null;
+    const consequence = values.exceeded
+      ? consequenceOf(view, leftAt === null ? item.onExceeded : 'operator')
+      : null;
     return {
       amount: null,
       leftSeconds: null,
@@ -375,6 +601,17 @@ export const enterPreview = (
       consequence: consequence === 'live' && running ? 'continues' : consequence,
     };
   };
+  if (unit === 'minutes' && leftAt !== null) {
+    if (allowed === null && visitLimit === null) return null;
+    const seconds = Math.max(0, (leftAt - at) / 1000);
+    const after = used + seconds;
+    const over = allowed !== null && after > allowed;
+    const visitOver = visitLimit !== null && seconds > visitLimit;
+    return result({
+      amount: amountView({ unit, used: after, allowed, exceeded: over }),
+      exceeded: (over && 'limit') || (visitOver && 'visit') || null,
+    });
+  }
   if (unit === 'minutes') {
     const back = Math.max(0, (view.current - at) / 1000);
     // Changing lines only moves time from one entry to the next.
@@ -415,7 +652,7 @@ export const stationsPreview = (view, entry, stations, { leaving = false } = {})
   let consequence = null;
   if (exceeded && after > used) {
     if (!entry.open || leaving) consequence = 'operator';
-    else if (!view.open?.over) consequence = consequenceOf(item.onExceeded);
+    else if (!view.open?.over) consequence = consequenceOf(view, item.onExceeded);
   }
   return {
     amount: amountView({ unit: 'stations', used: after, allowed }),
@@ -427,6 +664,7 @@ export const stationsPreview = (view, entry, stations, { leaving = false } = {})
 
 const consequenceKeys = {
   live: 'gameTransportStartsLivePing',
+  whenSent: 'gameTransportLivePingWhenSent',
   continues: 'gameTransportLivePingGoesOn',
   operator: 'gameTransportOperatorDecides',
 };
@@ -466,6 +704,7 @@ const changedStations = (entry, stations) =>
 
 /**
  * Entering, and leaving the open entry (`leave`) at the same moment. "Now" names no time: the server uses its own.
+ * `leftAt` (ISO) makes an entry that is finished already.
  * Every request is `{ method, url, body }`.
  */
 export const enterRequest = ({
@@ -473,6 +712,7 @@ export const enterRequest = ({
   stations = null,
   when,
   at,
+  leftAt = null,
   clientKey,
   leave = null,
   leaveStations = null,
@@ -482,16 +722,18 @@ export const enterRequest = ({
   body: {
     type,
     ...(countsStations(type) && stations !== null ? { stations } : {}),
-    ...(when === 'now' ? {} : { enteredAt: new Date(at).toISOString() }),
+    ...(when === 'now' ? {} : { enteredAt: isoOf(at) }),
+    ...(leftAt ? { leftAt } : {}),
     clientKey,
     ...(leave ? { leave: { entryId: leave.id, ...changedStations(leave, leaveStations) } } : {}),
   },
 });
 
-export const leaveRequest = (entry, stations = null) => ({
+/** Leaving, now or at `leftAt` (ISO). */
+export const leaveRequest = (entry, stations = null, leftAt = null) => ({
   method: 'POST',
   url: `${TRANSPORT_URL}/entries/${entry.id}/leave`,
-  body: changedStations(entry, stations),
+  body: { ...changedStations(entry, stations), ...(leftAt ? { leftAt } : {}) },
 });
 
 export const stationsRequest = (entry, stations) => ({
@@ -513,12 +755,15 @@ const refusalKeys = {
   changed: 'gameTransportErrorChanged',
   gameStopped: 'gameTransportErrorGameStopped',
   noTime: 'gameTransportErrorNoTime',
+  // Refusals without a code of the server: 403 and 404.
+  noAccess: 'gameTransportErrorNoAccess',
+  gone: 'gameTransportErrorGone',
 };
 
-/** Why the server refused a request, from the body fetchOrThrow keeps as the error's message; else null. */
-export const refusalOf = (error) => {
+/** Why the server refused a request (422), from the text of its answer; else null. */
+export const refusalOf = (text) => {
   try {
-    const body = JSON.parse(error?.message);
+    const body = JSON.parse(text);
     const refusal = list(body?.errors).find((item) => typeof item?.code === 'string');
     if (!refusal) return null;
     const message = [refusal.message, body.message].find(
@@ -534,19 +779,11 @@ export const refusalOf = (error) => {
   }
 };
 
-/** Whether the request got no answer at all (no connection, or it took too long): it may still have arrived. */
-export const isConnectionError = (error) =>
-  error?.name === 'TypeError' || error?.name === 'AbortError';
-
-/** A refusal or time problem as text; a code without a text of its own shows the server's message. */
+/**
+ * A refusal or time problem as text; a code without a text of its own shows the server's message, and a failure
+ * without either a general text.
+ */
 export const refusalText = (t, { code, message, entry }) =>
   refusalKeys[code]
     ? t(refusalKeys[code], { entry: entry ? ` (${entryLabel(t, entry)})` : '' })
     : message || t('gameTransportErrorFailed');
-
-/** Why a request failed, as text for the member. */
-export const transportErrorText = (t, error) => {
-  if (isConnectionError(error)) return t('gameTransportErrorConnection');
-  const refusal = refusalOf(error);
-  return refusal ? refusalText(t, refusal) : t('gameTransportErrorFailed');
-};
