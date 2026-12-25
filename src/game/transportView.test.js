@@ -537,6 +537,21 @@ test('changing lines: the ride so far keeps or changes its stations, and its tim
     previewText(t, emptied),
     'This makes 10 of 9 stations. A live ping to Tschugger starts at once.',
   );
+  // A live ping that ends with the ride goes on with the new one; one with an end is another matter.
+  const above = riding(stationsType, { allowed: 9, used: 12 });
+  const ping = { source: 'penalty', penaltyType: 'publicTransport' };
+  assert.equal(
+    previewText(t, change(above, { stations: 2, leaveStations: 4, live: [ping] })),
+    'This makes 14 of 9 stations. The live ping to Tschugger goes on.',
+  );
+  for (const live of [
+    [],
+    [{ ...ping, endsAt: iso(5) }],
+    [{ ...ping, penaltyType: 'taxi' }],
+    [{ source: 'manual' }],
+  ]) {
+    assert.equal(change(above, { stations: 2, leaveStations: 4, live }).consequence, 'live');
+  }
   const minutes = riding({ ...stationsType, unit: 'minutes' }, { allowed: 1800, used: 900 });
   const shown = view(minutes);
   assert.equal(

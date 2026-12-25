@@ -348,21 +348,33 @@ const consequenceOf = (onExceeded) => (onExceeded === 'automatic' ? 'live' : 'op
 /**
  * What entering `type` at `at` would make: `{ amount, leftSeconds, exceeded, consequence }`. `exceeded` is null,
  * `limit` (rides or stations), `game` or `visit` (time used up); `consequence` is `live` (a live ping starts at
- * once) or `operator` (they decide). An open entry ends at the same moment, with `leaveStations` (null: its stored
- * number stays, as in `enterRequest`). Null without anything to say.
+ * once), `continues` (the one of the open entry goes on) or `operator` (they decide). An open entry ends at the same
+ * moment, with `leaveStations` (null: its stored number stays, as in `enterRequest`). `live` are the person's own
+ * live pings (`status.live`). Null without anything to say.
  */
-export const enterPreview = (view, { type, stations = null, leaveStations = null, at }) => {
+export const enterPreview = (
+  view,
+  { type, stations = null, leaveStations = null, at, live = [] },
+) => {
   const item = view.types.find((entry) => entry.type === type);
   if (!item || at === null) return null;
   const { unit, used, allowed, visitLimit } = item.total;
-  const result = (values) => ({
-    amount: null,
-    leftSeconds: null,
-    ...values,
-    consequence: values.exceeded ? consequenceOf(item.onExceeded) : null,
-  });
-  // With `Change line` the open entry has the same type.
+  // With `Change line` the open entry has the same type, and its live ping moves on to the new ride.
   const same = view.open?.type === type ? view.open : null;
+  const running =
+    same !== null &&
+    list(live).some(
+      (item) => item?.source === 'penalty' && item.penaltyType === type && item.endsAt == null,
+    );
+  const result = (values) => {
+    const consequence = values.exceeded ? consequenceOf(item.onExceeded) : null;
+    return {
+      amount: null,
+      leftSeconds: null,
+      ...values,
+      consequence: consequence === 'live' && running ? 'continues' : consequence,
+    };
+  };
   if (unit === 'minutes') {
     const back = Math.max(0, (view.current - at) / 1000);
     // Changing lines only moves time from one entry to the next.
@@ -415,6 +427,7 @@ export const stationsPreview = (view, entry, stations, { leaving = false } = {})
 
 const consequenceKeys = {
   live: 'gameTransportStartsLivePing',
+  continues: 'gameTransportLivePingGoesOn',
   operator: 'gameTransportOperatorDecides',
 };
 

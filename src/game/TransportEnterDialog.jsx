@@ -36,9 +36,19 @@ const whenText = (t, when) => {
 /**
  * One step to enter `type`: the stations, if known already, and when it started. An open entry (`view.open`) ends at
  * the same moment, also when it is a ride of the same type ("Change line"). `blocked` is why nothing can be entered
- * right now, as text; `initialLeaveText` the stations already typed for the open entry.
+ * right now, as text; `initialLeaveText` the stations already typed for the open entry; `live` the person's own live
+ * pings.
  */
-const TransportEnterDialog = ({ view, type, initialLeaveText, blocked, busy, send, onClose }) => {
+const TransportEnterDialog = ({
+  view,
+  type,
+  live,
+  initialLeaveText,
+  blocked,
+  busy,
+  send,
+  onClose,
+}) => {
   const t = useGameTranslation();
   // One key per dialog: sending the same tap twice makes one entry.
   const [clientKey] = useState(newClientKey);
@@ -120,7 +130,9 @@ const TransportEnterDialog = ({ view, type, initialLeaveText, blocked, busy, sen
           {problem ? (
             <Alert severity="error">{refusalText(t, problem)}</Alert>
           ) : (
-            <TransportPreview preview={enterPreview(view, { type, stations, leaveStations, at })} />
+            <TransportPreview
+              preview={enterPreview(view, { type, stations, leaveStations, at, live })}
+            />
           )}
           {blocked && <Alert severity="warning">{blocked}</Alert>}
           {error && <Alert severity="error">{error}</Alert>}

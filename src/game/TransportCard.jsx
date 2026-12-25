@@ -320,6 +320,7 @@ const ParticipantTransport = ({ game, membership }) => {
         <TransportEnterDialog
           view={view}
           type={entering}
+          live={game.status?.status?.live}
           initialLeaveText={stationsText}
           blocked={blocked}
           busy={busy}
