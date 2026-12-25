@@ -54,7 +54,7 @@ export const TimeField = ({ value, onChange, ...props }) => (
  * the same moment, also when it is a ride of the same type ("Change line"). `blocked` is why nothing can be entered
  * right now, as text; `initialLeaveText` the stations already typed for the open entry; `live` the person's own live
  * pings. A refused tap (`refused`, an item of the queue) is entered again with its values; if the person had left
- * already, as a finished entry that ends no other one.
+ * already, as a finished entry that ends an open one only if the tap did.
  */
 const TransportEnterDialog = ({
   view,
@@ -83,14 +83,14 @@ const TransportEnterDialog = ({
   const [leftText, setLeftText] = useState(left?.time ?? '');
   const [error, setError] = useState(null);
 
-  const leave = left ? null : view.open;
+  const leave = !left || refused.leave?.entryId === view.open?.id ? view.open : null;
   const leavesStations = Boolean(leave) && countsStations(leave.type);
   const stations = parseStations(stationsText);
   const leaveStations = parseStations(leaveText);
   const start = enterTime(view, { when, time, original: entered });
   const end =
     left && !start.problem
-      ? leaveTime(view, { enteredAt: start.at, time: leftText, original: left })
+      ? leaveTime(view, { enteredAt: start.at, time: leftText, original: left, leaving: leave })
       : null;
   const { at } = start;
   const problem = start.problem ?? end?.problem;
@@ -178,6 +178,7 @@ const TransportEnterDialog = ({
                 leaveStations,
                 at,
                 leftAt: end?.at ?? null,
+                leaves: Boolean(leave),
                 live,
               })}
             />

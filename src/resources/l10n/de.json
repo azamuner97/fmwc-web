@@ -372,7 +372,7 @@
     "gameTransportDiscardedReset": "Das Spiel wurde zurückgesetzt. Nicht gesendet und verworfen: {taps}",
     "gameTransportDiscardedSession": "Du bist jetzt in einem anderen Spiel. Nicht gesendet und verworfen: {taps}",
     "gameTransportDiscardedAccount": "Auf diesem Handy hat sich ein anderes Konto angemeldet. Nicht gesendete und verworfene Eingaben: {count}",
-    "gameTransportDiffers": "Auf dem Server stehen andere Zeiten: {taps}. Schau deine Einträge an.",
+    "gameTransportDiffers": "Nicht so gespeichert: {taps}. Schau deine Einträge an.",
     "gameTransportDamaged": "Gespeicherte Eingaben auf diesem Handy waren nicht lesbar. Schau, ob ein Eintrag fehlt.",
     "gameTransportErrorNotRunning": "Zu dieser Zeit lief das Spiel nicht.",
     "gameTransportErrorFuture": "Diese Zeit liegt in der Zukunft.",

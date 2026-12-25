@@ -53,7 +53,7 @@ import {
   runningFakeChoice,
   selectGameMembership,
   selectedRunningFakeChoice,
-  serverOffsetMs,
+  serverClock,
   sortedRequests,
   speedhuntActions,
   speedhuntPoolView,
@@ -186,12 +186,35 @@ test('game invalidations and reconnects ask for a sync', () => {
   assert.deepEqual(calls, [['game-status'], undefined]);
 });
 
+test('a slow answer does not move the clock, a changed device clock does', () => {
+  const server = at('2026-11-09T12:00:00Z');
+  const answer = (sent, received, known) =>
+    serverClock(new Date(server + sent).toISOString(), server + sent, server + received, known);
+  const good = answer(0, 200);
+  assert.deepEqual(good, { offsetMs: -100, errorMs: 100 });
+  // The answer was on its way for 70 s, or was read when the phone woke up.
+  assert.equal(answer(10000, 80000, good), good);
+  assert.equal(answer(10000, 310000, good), good);
+  // Without anything better, the middle is wrong by half of the time at most.
+  assert.deepEqual(answer(0, 70000), { offsetMs: -35000, errorMs: 35000 });
+  assert.deepEqual(answer(80000, 80100, answer(0, 70000)), { offsetMs: -50, errorMs: 50 });
+  // The device's clock was set an hour ahead, or runs a little faster.
+  const text = new Date(server).toISOString();
+  const ahead = server + 3600000;
+  assert.deepEqual(serverClock(text, ahead, ahead + 2000, good), {
+    offsetMs: -3601000,
+    errorMs: 1000,
+  });
+  assert.equal(serverClock(text, server + 500, server + 520, good).offsetMs, -510);
+  assert.equal(serverClock('nonsense', 0, 0, good), good);
+});
+
 test('countdowns use the server clock and absolute deadlines', () => {
   // The server is 30 s ahead of this device.
-  const offset = serverOffsetMs('2026-11-09T12:00:30Z', at('2026-11-09T12:00:00Z'));
-  assert.equal(offset, 30000);
-  assert.equal(serverOffsetMs('nonsense', 0), 0);
   const deviceNow = at('2026-11-09T12:00:00Z');
+  const { offsetMs: offset } = serverClock('2026-11-09T12:00:30Z', deviceNow, deviceNow);
+  assert.equal(offset, 30000);
+  assert.equal(serverClock('nonsense', 0, 0).offsetMs, 0);
   assert.equal(remainingMs('2026-11-09T12:10:30Z', offset, deviceNow), 600000);
   assert.equal(remainingMs('2026-11-09T11:00:00Z', offset, deviceNow), 0);
   assert.equal(remainingMs(null, offset, deviceNow), null);

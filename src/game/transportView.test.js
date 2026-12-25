@@ -645,12 +645,16 @@ test('requests: only what the member said is sent', () => {
     body: {},
   });
   assert.deepEqual(leaveRequest(open, 5).body, { stations: 5 });
-  assert.deepEqual(leaveRequest(open, 5, iso(-1)).body, { stations: 5, leftAt: iso(-1) });
+  assert.deepEqual(leaveRequest(open, 5, { leftAt: iso(-1) }).body, {
+    stations: 5,
+    leftAt: iso(-1),
+  });
   assert.deepEqual(leaveRequest({ id: 8, type: 'building', stations: null }, 5).body, {});
-  assert.deepEqual(stationsRequest(open, null), {
+  assert.deepEqual(leaveRequest(open, null, { tappedAt: iso(0) }).body, { tappedAt: iso(0) });
+  assert.deepEqual(stationsRequest(open, null, 4), {
     method: 'PUT',
     url: '/api/game-transport/entries/7/stations',
-    body: { stations: null },
+    body: { stations: null, expectedStations: 4 },
   });
 });
 

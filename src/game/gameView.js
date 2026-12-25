@@ -148,10 +148,20 @@ const parseTime = (value) => {
   return Number.isFinite(time) ? time : null;
 };
 
-/** How far the server's clock is ahead of this device's, from a response's serverTime. */
-export const serverOffsetMs = (serverTime, receivedAt) => {
+/**
+ * How far the server's clock is ahead of this device's, from an answer's serverTime and when it was asked for and
+ * received: `{ offsetMs, errorMs }`. The server answered somewhere in between, so the middle is wrong by half of that
+ * time at most. The clock `known` from an earlier answer stays if it is more exact and this one does not contradict
+ * it: an answer that took a minute in a tunnel says little about the time.
+ */
+export const serverClock = (serverTime, sentAt, receivedAt, known = null) => {
   const time = parseTime(serverTime);
-  return time === null || !Number.isFinite(receivedAt) ? 0 : time - receivedAt;
+  if (time === null) return known ?? { offsetMs: 0, errorMs: Infinity };
+  const errorMs = Math.max(0, receivedAt - sentAt) / 2;
+  const offsetMs = Math.round(time - receivedAt + errorMs);
+  const agrees =
+    known !== null && Math.abs(offsetMs - known.offsetMs) <= errorMs + known.errorMs + 1;
+  return agrees && known.errorMs < errorMs ? known : { offsetMs, errorMs };
 };
 
 export const serverNow = (offsetMs, now = Date.now()) =>

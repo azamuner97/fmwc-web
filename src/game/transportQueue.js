@@ -65,6 +65,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 
 const isStations = (value) =>
   value === null || (Number.isSafeInteger(value) && value >= 0 && value <= MAX_STATIONS);
+const isOptionalStations = (value) => value === undefined || isStations(value);
 const isId = (value) => typeof value === 'string' && ID_PATTERN.test(value);
 const isOptionalTime = (value) => value == null || timeOf(value) !== null;
 const textOrNull = (value) => (typeof value === 'string' ? value : null);
@@ -91,13 +92,14 @@ const parseItem = (value) => {
     timeOf(value.at) === null ||
     timeOf(value.enteredAt) === null ||
     ![value.leftAt, value.endedAt, value.answeredAt].every(isOptionalTime) ||
-    !(value.stations === undefined || isStations(value.stations)) ||
+    ![value.stations, value.stationsBefore].every(isOptionalStations) ||
     !(value.entryId == null || positiveId(value.entryId)) ||
     !(
       value.leave == null ||
       (positiveId(value.leave.entryId) &&
         TRANSPORT_TYPES.includes(value.leave.type) &&
-        (value.leave.stations === undefined || isStations(value.leave.stations)))
+        isOptionalStations(value.leave.stations) &&
+        list(value.leave.own).every(isStations))
     )
   ) {
     return null;
@@ -117,11 +119,15 @@ const parseItem = (value) => {
     // When the entry had ended already, for its name.
     endedAt: value.endedAt ?? null,
     ...(value.stations === undefined ? {} : { stations: value.stations }),
+    // The number the member saw at the tap.
+    ...(value.stationsBefore === undefined ? {} : { stationsBefore: value.stationsBefore }),
     leave: value.leave
       ? {
           entryId: value.leave.entryId,
           type: value.leave.type,
           ...(value.leave.stations === undefined ? {} : { stations: value.leave.stations }),
+          // The numbers it may have without anybody else's doing, see `nextStep`.
+          own: list(value.leave.own),
         }
       : null,
     entryId: value.entryId ?? null,
@@ -203,6 +209,17 @@ const targetOf = (items, entry) => {
   return { entryId };
 };
 
+// The numbers an item's entry may have without anybody else's doing: the one at the tap and those sent for it. Any
+// other is someone else's correction, which stays.
+const ownStations = (item) =>
+  item.kind === 'enter' ? item.tried : [item.stationsBefore ?? null, ...item.tried];
+
+const otherStations = (entry, wanted) =>
+  wanted !== undefined &&
+  Boolean(entry) &&
+  countsStations(entry.type) &&
+  (entry.stations ?? null) !== wanted;
+
 // Only a number that differs from the stored one is sent when leaving; an emptied field keeps it.
 const leavingStations = (entry, stations) =>
   countsStations(entry.type) && stations != null && stations !== entry.stations ? { stations } : {};
@@ -237,7 +254,12 @@ const newItem = (items, action) => {
       leftAt: action.leftAt == null ? null : isoOf(Math.min(action.leftAt, action.at)),
       ...(countsStations(type) ? { stations: action.stations ?? null } : {}),
       leave: leaveId
-        ? { entryId: leaveId, type: leave.type, ...leavingStations(leave, action.leaveStations) }
+        ? {
+            entryId: leaveId,
+            type: leave.type,
+            ...leavingStations(leave, action.leaveStations),
+            own: [leave.stations ?? null],
+          }
         : null,
     };
   }
@@ -249,6 +271,7 @@ const newItem = (items, action) => {
     type: entry.type,
     enteredAt: entry.enteredAt,
     entryId,
+    stationsBefore: entry.stations ?? null,
     ...(action.kind === 'leave'
       ? {
           leftAt: isoOf(action.now ? action.at : Math.min(action.leftAt, action.at)),
@@ -337,6 +360,7 @@ export const addTap = (doc, action) => {
       type: previous.type,
       ...(saved === null ? {} : { stations: saved }),
       ...stations,
+      own: ownStations(previous),
     };
     if (previous.stations === null && !('stations' in stations)) {
       after.push({ ...previous, endedAt: added.enteredAt });
@@ -347,9 +371,13 @@ export const addTap = (doc, action) => {
 
 // Sending ------------------------------------------------------------------------------------------------
 
-/** The request that carries out an item; its first attempt (`direct`) leaves "now" to the server's clock. */
-const itemRequest = (item, direct = false) => {
+/**
+ * The request that carries out an item of `memberId`. Its first attempt (`direct`) leaves "now" to the server's clock,
+ * with the time of the tap in case it is on its way for long.
+ */
+const itemRequest = (item, memberId, direct = false) => {
   const now = direct && item.now;
+  const tappedAt = now ? item.at : null;
   if (item.kind === 'enter') {
     return enterRequest({
       type: item.type,
@@ -360,60 +388,87 @@ const itemRequest = (item, direct = false) => {
       clientKey: item.id,
       leave: item.leave && { id: item.leave.entryId, type: item.leave.type },
       leaveStations: item.leave?.stations ?? null,
+      tappedAt,
+      memberId,
     });
   }
   const entry = { id: item.entryId, type: item.type };
   return item.leftAt
-    ? leaveRequest(entry, item.stations ?? null, now ? null : item.leftAt)
-    : stationsRequest(entry, item.stations ?? null);
+    ? leaveRequest(entry, item.stations ?? null, now ? { tappedAt } : { leftAt: item.leftAt })
+    : stationsRequest(entry, item.stations ?? null, item.stationsBefore ?? null);
+};
+
+/**
+ * A new entry as the server can take it: the entry it ends may have been deleted or changed meanwhile, and the tap
+ * came after the start of that one and after the end of the one before, whatever the two clocks say and however late
+ * the first attempt for that one arrived. A number of stations someone else corrected stays.
+ */
+const fitted = (item, entries) => {
+  const previous = item.leave && entries.find((entry) => entry.id === item.leave.entryId);
+  const { stations, ...leave } = item.leave ?? {};
+  const counts =
+    stations !== undefined &&
+    previous &&
+    countsStations(previous.type) &&
+    leave.own.includes(previous.stations ?? null);
+  const entered = timeOf(item.enteredAt);
+  const earliest = entries
+    .map((entry) => {
+      if (entry.leftAt != null) return timeOf(entry.leftAt);
+      return entry === previous ? timeOf(entry.enteredAt) + 1 : -Infinity;
+    })
+    .filter((time) => time > entered && time - entered <= CLOCK_TOLERANCE_MS)
+    .reduce((first, second) => Math.max(first, second), entered);
+  return {
+    ...item,
+    leave: previous ? { ...leave, type: previous.type, ...(counts ? { stations } : {}) } : null,
+    enteredAt: isoOf(earliest),
+    leftAt:
+      item.leftAt && timeOf(item.leftAt) <= earliest && earliest > entered
+        ? isoOf(earliest + 1)
+        : item.leftAt,
+  };
 };
 
 const farApart = (first, second) => Math.abs(timeOf(first) - timeOf(second)) > SAME_TIME_MS;
 
 /**
  * What is missing for an item, given the server's newest answer: a `request`, a `refusal` (its entry was deleted), or
- * nothing (`done`; `differs` if the entry has other times than wanted, because someone else ended or changed it).
+ * nothing (`done`; `differs` if the entry is not as wanted, because someone else ended or changed it).
  */
 export const nextStep = (item, transport) => {
   const entries = ownEntries(transport);
-  if (!item.entryId) {
-    // The tap came after the end of the entry before, whatever the two clocks say.
-    const entered = timeOf(item.enteredAt);
-    const before = entries.find(
-      (entry) =>
-        timeOf(entry.enteredAt) < entered &&
-        timeOf(entry.leftAt) > entered &&
-        timeOf(entry.leftAt) - entered <= CLOCK_TOLERANCE_MS,
-    );
-    return { request: itemRequest(before ? { ...item, enteredAt: before.leftAt } : item) };
-  }
+  if (!item.entryId) return { request: itemRequest(fitted(item, entries), transport.memberId) };
   const entry = entries.find((candidate) => candidate.id === item.entryId);
   if (!entry) return { refusal: { code: 'gone', message: null, entry: null } };
+  const stored = entry.stations ?? null;
+  const own = ownStations(item);
+  const wanted = otherStations(entry, item.stations);
   if (item.leftAt && entry.leftAt == null) {
     const entered = timeOf(entry.enteredAt);
     const left = timeOf(item.leftAt);
     const leftAt =
       left <= entered && entered - left <= CLOCK_TOLERANCE_MS ? isoOf(entered + 1) : item.leftAt;
     return {
-      request: leaveRequest({ id: entry.id, type: entry.type }, item.stations ?? null, leftAt),
+      request: leaveRequest(entry, wanted && own.includes(stored) ? item.stations : null, {
+        leftAt,
+      }),
     };
   }
-  // A number that differs although only this one was ever sent is someone else's correction.
-  const corrected =
-    item.kind === 'enter' && item.tried.every((stations) => stations === item.stations);
-  if (
-    item.stations !== undefined &&
-    countsStations(entry.type) &&
-    (entry.stations ?? null) !== item.stations &&
-    !corrected
-  ) {
-    return { request: stationsRequest(entry, item.stations) };
+  if (wanted && own.includes(stored)) {
+    return { request: stationsRequest(entry, item.stations, stored) };
   }
   return {
     done: true,
     differs:
       (item.kind === 'enter' && farApart(entry.enteredAt, item.enteredAt)) ||
-      Boolean(item.leftAt && farApart(entry.leftAt, item.leftAt)),
+      Boolean(item.leftAt && farApart(entry.leftAt, item.leftAt)) ||
+      wanted ||
+      (item.kind === 'enter' &&
+        otherStations(
+          entries.find((candidate) => candidate.id === item.leave?.entryId),
+          item.leave?.stations,
+        )),
   };
 };
 
@@ -447,7 +502,7 @@ const statusCodes = { 403: 'noAccess', 404: 'gone' };
 
 /**
  * What an answer means: `{ transport }` (done), `{ refusal }`, or `{ unsent: true }` when it did not come from the
- * game (a proxy, a login page of a public Wi-Fi) and the tap has to be sent again.
+ * game (a proxy, a login page of a public Wi-Fi) or another account is signed in, and the tap has to be sent again.
  */
 export const readAnswer = ({ status, body }) => {
   if (status >= 200 && status < 300) {
@@ -460,9 +515,9 @@ export const readAnswer = ({ status, body }) => {
     return { unsent: true };
   }
   if (isUnsentStatus(status)) return { unsent: true };
-  return {
-    refusal: refusalOf(body) ?? { code: statusCodes[status] ?? null, message: null, entry: null },
-  };
+  const refusal = refusalOf(body);
+  if (refusal?.code === 'otherMember') return { unsent: true };
+  return { refusal: refusal ?? { code: statusCodes[status] ?? null, message: null, entry: null } };
 };
 
 // Notices ------------------------------------------------------------------------------------------------
@@ -771,8 +826,8 @@ export const createTransportQueue = ({
         continue;
       }
       if (step.request) {
-        const stations = item.stations ?? null;
-        if (!item.tried.includes(stations)) {
+        const stations = item.entryId ? step.request.body.stations : (item.stations ?? null);
+        if (stations !== undefined && !item.tried.includes(stations)) {
           changeItem(session, item.id, (stored) => ({
             ...stored,
             tried: [...stored.tried, stations],
@@ -888,9 +943,13 @@ export const createTransportQueue = ({
       const item = newItem(items, tap);
       if (!item) return refused;
       // Stored first: if the page closes before the answer, the tap is sent when it opens again.
-      const direct = { ...item, directUntil: now() + DIRECT_MS, tried: [item.stations ?? null] };
+      const direct = {
+        ...item,
+        directUntil: now() + DIRECT_MS,
+        tried: item.kind === 'change' && item.stations === undefined ? [] : [item.stations ?? null],
+      };
       change(session, (doc) => ({ ...doc, items: [...doc.items, direct] }));
-      const answer = await send(itemRequest(item, true), DIRECT_TIMEOUT_MS);
+      const answer = await send(itemRequest(item, session.memberId, true), DIRECT_TIMEOUT_MS);
       // The item as it is now: a tap on the same entry may have joined it meanwhile, on another page or after a look
       // at the map. Then it stays, and what is missing is sent.
       let joined = false;

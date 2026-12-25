@@ -519,9 +519,12 @@ const chosenTime = (time, original, current) =>
 
 /**
  * When an entry that started at `enteredAt` (ms) ended, as a time of day: `{ at, problem }` like enterTime. `id` is
- * the entry's own ID, if it exists already.
+ * the entry's own ID, if it exists already, and `leaving` the open entry that ends when this one starts.
  */
-export const leaveTime = (view, { id = null, enteredAt, time, original = null }) => {
+export const leaveTime = (
+  view,
+  { id = null, enteredAt, time, original = null, leaving = null },
+) => {
   const at = chosenTime(time, original, view.current);
   if (at === null) return { at: null, problem: { code: 'noTime' } };
   if (at > view.current + FUTURE_TOLERANCE_MS) return { at, problem: { code: 'future' } };
@@ -529,6 +532,7 @@ export const leaveTime = (view, { id = null, enteredAt, time, original = null })
   const overlap = view.entries.find(
     (entry) =>
       entry.id !== id &&
+      entry.id !== leaving?.id &&
       timeOf(entry.enteredAt) < at &&
       (entry.leftAt === null || timeOf(entry.leftAt) > enteredAt),
   );
@@ -573,18 +577,26 @@ const consequenceOf = (view, onExceeded) => {
  * `limit` (rides or stations), `game` or `visit` (time used up); `consequence` is `live` (a live ping starts at
  * once), `whenSent` (as soon as this is sent), `continues` (the one of the open entry goes on) or `operator` (they
  * decide). An open entry ends at the same moment, with `leaveStations` (null: its stored number stays, as in
- * `enterRequest`). With `leftAt` the entry is finished already, so only the operator decides. `live` are the
- * person's own live pings (`status.live`). Null without anything to say.
+ * `enterRequest`). With `leftAt` the entry is finished already, so only the operator decides, and the open entry ends
+ * only with `leaves`. `live` are the person's own live pings (`status.live`). Null without anything to say.
  */
 export const enterPreview = (
   view,
-  { type, stations = null, leaveStations = null, at, leftAt = null, live = [] },
+  {
+    type,
+    stations = null,
+    leaveStations = null,
+    at,
+    leftAt = null,
+    leaves = leftAt === null,
+    live = [],
+  },
 ) => {
   const item = view.types.find((entry) => entry.type === type);
   if (!item || at === null) return null;
   const { unit, used, allowed, visitLimit } = item.total;
   // With `Change line` the open entry has the same type, and its live ping moves on to the new ride.
-  const same = leftAt === null && view.open?.type === type ? view.open : null;
+  const same = leaves && view.open?.type === type ? view.open : null;
   const running =
     same !== null &&
     list(live).some(
@@ -601,10 +613,11 @@ export const enterPreview = (
       consequence: consequence === 'live' && running ? 'continues' : consequence,
     };
   };
+  const back = Math.max(0, (view.current - at) / 1000);
   if (unit === 'minutes' && leftAt !== null) {
     if (allowed === null && visitLimit === null) return null;
     const seconds = Math.max(0, (leftAt - at) / 1000);
-    const after = used + seconds;
+    const after = Math.max(0, used - (same ? back : 0)) + seconds;
     const over = allowed !== null && after > allowed;
     const visitOver = visitLimit !== null && seconds > visitLimit;
     return result({
@@ -613,7 +626,6 @@ export const enterPreview = (
     });
   }
   if (unit === 'minutes') {
-    const back = Math.max(0, (view.current - at) / 1000);
     // Changing lines only moves time from one entry to the next.
     const gameLeft = allowed === null ? null : allowed - used - (same ? 0 : back);
     const visitLeft = visitLimit === null ? null : visitLimit - back;
@@ -703,8 +715,9 @@ const changedStations = (entry, stations) =>
     : {};
 
 /**
- * Entering, and leaving the open entry (`leave`) at the same moment. "Now" names no time: the server uses its own.
- * `leftAt` (ISO) makes an entry that is finished already.
+ * Entering, and leaving the open entry (`leave`) at the same moment. "Now" names no time: the server uses its own,
+ * or `tappedAt` (ISO) if the request arrives long after the tap. `leftAt` (ISO) makes an entry that is finished
+ * already. `memberId` is whose tap it is: another account may have signed in on another page.
  * Every request is `{ method, url, body }`.
  */
 export const enterRequest = ({
@@ -716,6 +729,8 @@ export const enterRequest = ({
   clientKey,
   leave = null,
   leaveStations = null,
+  tappedAt = null,
+  memberId = null,
 }) => ({
   method: 'POST',
   url: `${TRANSPORT_URL}/entries`,
@@ -726,20 +741,27 @@ export const enterRequest = ({
     ...(leftAt ? { leftAt } : {}),
     clientKey,
     ...(leave ? { leave: { entryId: leave.id, ...changedStations(leave, leaveStations) } } : {}),
+    ...(tappedAt ? { tappedAt } : {}),
+    ...(memberId ? { memberId } : {}),
   },
 });
 
-/** Leaving, now or at `leftAt` (ISO). */
-export const leaveRequest = (entry, stations = null, leftAt = null) => ({
+/** Leaving at `leftAt` (ISO), or now (see `tappedAt` of enterRequest). */
+export const leaveRequest = (entry, stations = null, { leftAt = null, tappedAt = null } = {}) => ({
   method: 'POST',
   url: `${TRANSPORT_URL}/entries/${entry.id}/leave`,
-  body: { ...changedStations(entry, stations), ...(leftAt ? { leftAt } : {}) },
+  body: {
+    ...changedStations(entry, stations),
+    ...(leftAt ? { leftAt } : {}),
+    ...(tappedAt ? { tappedAt } : {}),
+  },
 });
 
-export const stationsRequest = (entry, stations) => ({
+/** Another number of stations in place of `expectedStations`; the server refuses it if another one is stored. */
+export const stationsRequest = (entry, stations, expectedStations) => ({
   method: 'PUT',
   url: `${TRANSPORT_URL}/entries/${entry.id}/stations`,
-  body: { stations },
+  body: { stations, expectedStations },
 });
 
 // Refusals -----------------------------------------------------------------------------------------------

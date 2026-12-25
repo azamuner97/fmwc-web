@@ -372,7 +372,7 @@
     "gameTransportDiscardedReset": "The game was reset. Not sent and discarded: {taps}",
     "gameTransportDiscardedSession": "You now take part in another game. Not sent and discarded: {taps}",
     "gameTransportDiscardedAccount": "Another account signed in on this phone. Taps not sent and discarded: {count}",
-    "gameTransportDiffers": "The server has other times for this: {taps}. Check your entries.",
+    "gameTransportDiffers": "Not saved like this: {taps}. Check your entries.",
     "gameTransportDamaged": "Saved taps on this phone could not be read. Check whether an entry is missing.",
     "gameTransportErrorNotRunning": "The game was not running at that time.",
     "gameTransportErrorFuture": "This time is in the future.",

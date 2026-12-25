@@ -14,7 +14,7 @@ import {
   readAnswer,
   tapText,
 } from './transportQueue.js';
-import { refusalText, transportView } from './transportView.js';
+import { enterTime, leaveTime, refusalText, transportView } from './transportView.js';
 
 const en = JSON.parse(readFileSync(new URL('../resources/l10n/en.json', import.meta.url), 'utf8'));
 const t = gameTranslator((key) => en[key] ?? key, { hunter: 'Tschugger' });
@@ -140,20 +140,30 @@ const createWorld = () => {
   const write = (method, url, body) => {
     const path = url.replace('/api/game-transport/', '');
     world.log.push([`${method} ${path}`, body]);
+    // A tap for now counts from its arrival, unless it was on its way for more than 15 s.
+    const late = Date.parse(body.tappedAt) < world.now - 15000;
+    const tapped = late ? body.tappedAt : iso(world.now);
     if (path === 'entries') {
+      if (body.memberId !== world.member) return refuse('otherMember');
       if (world.keys.has(body.clientKey)) return document(world.keys.get(body.clientKey));
       if (world.caught) return refuse('caught');
       const entry = {
         id: world.nextId,
         type: body.type,
-        enteredAt: body.enteredAt ?? iso(world.now),
+        enteredAt: body.enteredAt ?? tapped,
         leftAt: body.leftAt ?? null,
         stations: body.stations ?? null,
         createdBy: 'member',
       };
       let others = world.entries;
-      const open = others.find((item) => item.id === body.leave?.entryId && item.leftAt === null);
+      const previous = others.find((item) => item.id === body.leave?.entryId);
+      if (body.leave && !previous) return { status: 404, body: 'Entry not found' };
+      if (body.leave?.stations !== undefined && previous.type !== 'publicTransport') {
+        return { status: 400, body: 'Only public transport has stations' };
+      }
+      const open = previous?.leftAt === null ? previous : null;
       if (open) {
+        if (Date.parse(entry.enteredAt) <= Date.parse(open.enteredAt)) return refuse('order', open);
         const ended = {
           ...open,
           leftAt: entry.enteredAt,
@@ -176,7 +186,7 @@ const createWorld = () => {
       if (world.caught) return refuse('caught');
       const ended = {
         ...entry,
-        leftAt: body.leftAt ?? iso(world.now),
+        leftAt: body.leftAt ?? tapped,
         stations: body.stations ?? entry.stations,
       };
       const problem = check(
@@ -186,7 +196,9 @@ const createWorld = () => {
       if (problem) return problem;
       Object.assign(entry, ended);
     } else {
+      if (entry.stations === body.stations) return document(entry.id);
       if (world.caught) return refuse('caught');
+      if (entry.stations !== body.expectedStations) return refuse('changed', entry);
       entry.stations = body.stations;
     }
     return document(entry.id);
@@ -277,17 +289,29 @@ const times = (world) =>
   ]);
 const writes = (world) => world.log.map(([name]) => name);
 
-test('with a connection a tap goes out at once, without a time, and leaves nothing behind', async () => {
+test("with a connection a tap goes out at once, for the server's own time, and leaves nothing behind", async () => {
   const world = createWorld();
   const page = openPage(world);
   assert.deepEqual(await page.enter('publicTransport', { stations: 3 }), { ok: true });
   assert.deepEqual(world.log, [
-    ['POST entries', { type: 'publicTransport', stations: 3, clientKey: 'page-2' }],
+    [
+      'POST entries',
+      {
+        type: 'publicTransport',
+        stations: 3,
+        clientKey: 'page-2',
+        tappedAt: iso(START),
+        memberId: 40,
+      },
+    ],
   ]);
   assert.equal(page.view().open.id, 100);
   world.now += 5 * MINUTE;
   assert.deepEqual(await page.leave({ stations: 4 }), { ok: true });
-  assert.deepEqual(world.log[1], ['POST entries/100/leave', { stations: 4 }]);
+  assert.deepEqual(world.log[1], [
+    'POST entries/100/leave',
+    { stations: 4, tappedAt: iso(START + 5 * MINUTE) },
+  ]);
   assert.equal(page.storage.values.size, 0);
   assert.equal(page.notes(), null);
   assert.equal(world.requests, 2, 'nothing waits, so nothing else is asked');
@@ -381,6 +405,7 @@ test('Enter and Leave that both wait are one finished entry', async () => {
     enteredAt: iso(START),
     leftAt: iso(START + 8 * MINUTE),
     clientKey: 'page-2',
+    memberId: 40,
   });
 });
 
@@ -418,7 +443,10 @@ test('a lost answer with other stations since then is corrected through their en
   world.connection = online;
   await page.flush();
   assert.deepEqual(times(world), [['publicTransport', 0, null, 6]]);
-  assert.deepEqual(world.log.at(-1), ['PUT entries/100/stations', { stations: 6 }]);
+  assert.deepEqual(world.log.at(-1), [
+    'PUT entries/100/stations',
+    { stations: 6, expectedStations: 1 },
+  ]);
 });
 
 test("a correction by the operator after a lost answer stays; other times are the member's to check", async () => {
@@ -456,6 +484,231 @@ test('a lost answer to Leave and to saving stations is harmless', async () => {
   assert.equal(page.notes(), null);
 });
 
+test('a first attempt that arrives long after the phone gave up keeps the time of the tap', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  const held = [];
+  world.connection = ({ method, url, body }) => {
+    if (method !== 'GET') held.push({ method, url, body });
+    return 'offline';
+  };
+  await page.enter('building');
+  world.connection = offline;
+  world.now += 20000;
+  await page.leave();
+  // The connection is back: the old request arrives first, then what was saved.
+  world.now += 25000;
+  world.connection = online;
+  assert.equal((await world.request(held[0])).status, 200);
+  await page.flush();
+  assert.deepEqual(times(world), [['building', 0, 20 / 60, null]]);
+  assert.equal(page.notes(), null);
+});
+
+test('the next tap follows a ride whose first attempt arrived after it', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  const held = [];
+  world.connection = (sent) => {
+    held.push(sent);
+    return 'offline';
+  };
+  await page.enter('publicTransport', { stations: 2 });
+  world.connection = offline;
+  world.now += 9000;
+  await page.enter('taxi');
+  // Not late enough for the time of the tap: the ride starts 4 s after the taxi.
+  world.now += 4000;
+  world.connection = online;
+  assert.equal((await world.request(held[0])).status, 200);
+  await page.flush();
+  assert.equal(page.notes(), null);
+  const [ride, taxi] = world.entries;
+  assert.equal(ride.enteredAt, iso(START + 13000));
+  assert.deepEqual([ride.leftAt, taxi.enteredAt], Array(2).fill(iso(START + 13001)));
+  assert.equal(taxi.leftAt, null);
+});
+
+test('a number of stations the operator corrected since the tap stays, and the member is told', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  const told = () => {
+    const { notices } = page.notes();
+    notices.forEach((notice) => page.instance.dismiss(notice.id));
+    return notices.map((notice) => notice.reason);
+  };
+  await page.enter('publicTransport', { stations: 3 });
+  // The number arrives, but not the answer; then the operator corrects it.
+  world.connection = () => 'lost';
+  await page.setStations(5);
+  world.entries[0].stations = 7;
+  world.connection = online;
+  await page.flush();
+  assert.equal(world.entries[0].stations, 7);
+  assert.deepEqual(told(), ['differs']);
+
+  // This one never arrived; the page cannot tell the difference.
+  page.transport = world.document();
+  world.connection = offline;
+  await page.setStations(8);
+  world.entries[0].stations = 6;
+  world.connection = online;
+  await page.flush();
+  assert.equal(world.entries[0].stations, 6);
+  assert.deepEqual(told(), ['differs']);
+
+  // Leaving does not bring an outdated number along either.
+  page.transport = world.document();
+  world.connection = offline;
+  world.now += MINUTE;
+  await page.leave({ stations: 9 });
+  world.entries[0].stations = 2;
+  world.connection = online;
+  await page.flush();
+  assert.deepEqual(times(world), [['publicTransport', 0, 1, 2]]);
+  assert.deepEqual(told(), ['differs']);
+});
+
+test('changing lines does not replace a number of stations the operator corrected', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  await page.enter('publicTransport', { stations: 1 });
+  // The ride's number arrives without its answer, and goes along with the change of line.
+  world.connection = () => 'lost';
+  await page.setStations(3);
+  world.connection = offline;
+  world.now += 5 * MINUTE;
+  await page.enter('publicTransport', { leaveStations: 4 });
+  world.connection = online;
+  await page.flush();
+  assert.deepEqual(times(world), [
+    ['publicTransport', 0, 5, 4],
+    ['publicTransport', 5, null, null],
+  ]);
+  assert.equal(page.notes(), null);
+
+  page.transport = world.document();
+  world.connection = offline;
+  world.now += 5 * MINUTE;
+  await page.enter('taxi', { leaveStations: 2 });
+  world.entries[1].stations = 6;
+  world.connection = online;
+  await page.flush();
+  assert.deepEqual(times(world).slice(1), [
+    ['publicTransport', 5, 10, 6],
+    ['taxi', 10, null, null],
+  ]);
+  assert.deepEqual(
+    page.notes().notices.map((notice) => notice.reason),
+    ['differs'],
+  );
+});
+
+test('an older number of stations that arrives late does not replace the newer one', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  await page.enter('publicTransport', { stations: 3 });
+  const held = [];
+  world.connection = (sent) => {
+    held.push(sent);
+    return 'offline';
+  };
+  await page.setStations(5);
+  await page.setStations(6);
+  world.connection = online;
+  await page.flush();
+  assert.equal(world.entries[0].stations, 6);
+  assert.equal((await world.request(held[0])).status, 422);
+  assert.equal(world.entries[0].stations, 6);
+});
+
+test('an entry that was deleted or changed meanwhile does not take the next one with it', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  await page.enter('publicTransport');
+  world.connection = offline;
+  world.now += 5 * MINUTE;
+  await page.enter('taxi', { leaveStations: 4 });
+  world.entries = [];
+  world.connection = online;
+  await page.flush();
+  assert.deepEqual(times(world), [['taxi', 5, null, null]]);
+  assert.equal(page.notes(), null);
+
+  page.transport = world.document();
+  world.now += MINUTE;
+  await page.enter('publicTransport');
+  world.connection = offline;
+  world.now += MINUTE;
+  await page.enter('building', { leaveStations: 4 });
+  world.entries[1].type = 'hitchhiking';
+  world.connection = online;
+  await page.flush();
+  assert.deepEqual(times(world).slice(1), [
+    ['hitchhiking', 6, 7, null],
+    ['building', 7, null, null],
+  ]);
+  assert.equal(page.notes(), null);
+});
+
+test('a tap is never carried out for another account that signed in on another page', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  world.member = 41;
+  assert.deepEqual(await page.enter('taxi'), { ok: true, saved: true });
+  assert.deepEqual(world.entries, []);
+  assert.equal(page.transport.memberId, 40);
+  assert.equal(page.notes().waiting, 1);
+  world.member = 40;
+  await page.flush();
+  assert.deepEqual(times(world), [['taxi', 0, null, null]]);
+});
+
+test('a refused ride that ended another entry ends it when it is entered again', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  await page.enter('building');
+  world.connection = offline;
+  world.now += 10 * MINUTE;
+  await page.enter('publicTransport', { stations: 2 });
+  world.now += 8 * MINUTE;
+  await page.leave();
+  // The game was stopped in between and started again after the tap.
+  world.runningSince = START + 12 * MINUTE;
+  world.connection = online;
+  await page.flush();
+  const [{ item, again }] = page.notes().refused;
+  assert.deepEqual([item.refusal.code, again], ['notRunning', 'enter']);
+
+  const view = page.view();
+  assert.equal(item.leave.entryId, view.open.id);
+  const start = enterTime(view, {
+    when: 'other',
+    time: '-',
+    original: { time: '-', at: START + 12 * MINUTE },
+  });
+  const left = { time: '-', at: Date.parse(item.leftAt) };
+  const end = { enteredAt: start.at, time: '-', original: left };
+  assert.equal(leaveTime(view, end).problem.code, 'overlap');
+  assert.deepEqual(leaveTime(view, { ...end, leaving: view.open }), { at: left.at, problem: null });
+  assert.deepEqual(
+    await page.enter('publicTransport', {
+      stations: 2,
+      now: false,
+      enteredAt: start.at,
+      leftAt: left.at,
+      leave: view.open,
+      replaces: item.id,
+    }),
+    { ok: true },
+  );
+  assert.deepEqual(times(world), [
+    ['building', 0, 12, null],
+    ['publicTransport', 12, 18, 2],
+  ]);
+  assert.equal(page.notes(), null);
+});
+
 test('changing lines offline: the open ride of the server ends with the new one, in one request', async () => {
   const world = createWorld();
   const page = openPage(world);
@@ -484,6 +737,7 @@ test('changing lines offline: the open ride of the server ends with the new one,
         enteredAt: iso(START + 10 * MINUTE),
         clientKey: 'page-4',
         leave: { entryId: 100, stations: 3 },
+        memberId: 40,
       },
     ],
   ]);
@@ -1098,6 +1352,28 @@ test("times that collide only because the two clocks differ don't refuse a tap",
   await page.flush();
   assert.equal(page.notes(), null);
   assert.equal(world.entries[1].enteredAt, world.entries[0].leftAt);
+});
+
+test('a change of mind within the difference of the clocks is no refusal', async () => {
+  const world = createWorld();
+  const page = openPage(world);
+  // The phone's idea of the server's time is 5 s behind.
+  const behind = () => ({ at: world.now - 5000, enteredAt: world.now - 5000 });
+  await page.enter('taxi', behind());
+  world.connection = offline;
+  world.now += 4000;
+  await page.enter('publicTransport', behind());
+  world.now += 500;
+  await page.leave({ at: world.now - 5000 });
+  world.connection = online;
+  await page.flush();
+  assert.equal(page.notes(), null);
+  const [taxi, ride] = world.entries;
+  assert.deepEqual(
+    [taxi.leftAt, ride.enteredAt],
+    [iso(Date.parse(taxi.enteredAt) + 1), taxi.leftAt],
+  );
+  assert.ok(Date.parse(ride.leftAt) > Date.parse(ride.enteredAt));
 });
 
 test('the Now panel shows the same open entry as the card', async () => {

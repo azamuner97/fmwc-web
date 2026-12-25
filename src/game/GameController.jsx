@@ -11,7 +11,7 @@ import {
   readsJokers,
   listenGameSync,
   selectGameMembership,
-  serverOffsetMs,
+  serverClock,
   validGameJokers,
   validGameStatus,
 } from './gameView';
@@ -75,6 +75,7 @@ const GameController = () => {
     if (!key) return undefined;
     const controller = new AbortController();
     let lastLoad = 0;
+    let clock = null;
     const options = { signal: controller.signal };
     const membership = () => selectGameMembership(store.getState());
     const detailsScheduler = createRefreshScheduler({
@@ -117,7 +118,8 @@ const GameController = () => {
     });
     const statusScheduler = createRefreshScheduler({
       load: async () => {
-        lastLoad = Date.now();
+        const sentAt = Date.now();
+        lastLoad = sentAt;
         const response = await fetch('/api/game-status', { ...options, cache: 'no-store' });
         if (response.status === 403) return { member: false };
         if (!response.ok) {
@@ -126,10 +128,11 @@ const GameController = () => {
         const receivedAt = Date.now();
         const status = await response.json();
         if (!validGameStatus(status)) throw new Error('Invalid game status');
+        clock = serverClock(status.serverTime, sentAt, receivedAt, clock);
         return {
           member: true,
           status,
-          offsetMs: serverOffsetMs(status.serverTime, receivedAt),
+          offsetMs: clock.offsetMs,
           refreshedAt: receivedAt,
         };
       },
