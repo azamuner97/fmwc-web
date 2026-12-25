@@ -531,6 +531,12 @@ test('changing lines: the ride so far keeps or changes its stations, and its tim
     previewText(t, change(stations, { stations: 2, leaveStations: 6 })),
     'This makes 10 of 9 stations. A live ping to Tschugger starts at once.',
   );
+  // An emptied field sends nothing, so the 4 stored stations still count.
+  const emptied = change(stations, { stations: 4, leaveStations: null });
+  assert.equal(
+    previewText(t, emptied),
+    'This makes 10 of 9 stations. A live ping to Tschugger starts at once.',
+  );
   const minutes = riding({ ...stationsType, unit: 'minutes' }, { allowed: 1800, used: 900 });
   const shown = view(minutes);
   assert.equal(
@@ -555,6 +561,12 @@ test('changing stations: the setting decides while riding, the operator afterwar
   assert.equal(change(value(true), 8, { leaving: true }).consequence, 'operator');
   assert.equal(change(value(false), 8).consequence, 'operator');
   assert.equal(previewText(t, change(value(false), null)), 'This makes 2 of 9 stations.');
+  assert.equal(previewText(t, change(value(true), null)), 'This makes 2 of 9 stations.');
+  assert.equal(
+    previewText(t, change(value(true), null, { leaving: true })),
+    'This makes 6 of 9 stations.',
+    'leaving with an emptied field keeps the stored number',
+  );
 
   // Above the limit already: fewer stations ask nobody, and an open entry gets no second penalty.
   const over = (open) =>

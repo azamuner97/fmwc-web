@@ -348,8 +348,8 @@ const consequenceOf = (onExceeded) => (onExceeded === 'automatic' ? 'live' : 'op
 /**
  * What entering `type` at `at` would make: `{ amount, leftSeconds, exceeded, consequence }`. `exceeded` is null,
  * `limit` (rides or stations), `game` or `visit` (time used up); `consequence` is `live` (a live ping starts at
- * once) or `operator` (they decide). An open entry ends at the same moment, with `leaveStations`. Null without
- * anything to say.
+ * once) or `operator` (they decide). An open entry ends at the same moment, with `leaveStations` (null: its stored
+ * number stays, as in `enterRequest`). Null without anything to say.
  */
 export const enterPreview = (view, { type, stations = null, leaveStations = null, at }) => {
   const item = view.types.find((entry) => entry.type === type);
@@ -375,10 +375,11 @@ export const enterPreview = (view, { type, stations = null, leaveStations = null
     else if (visitLeft !== null && visitLeft <= 0) exceeded = 'visit';
     return result({ leftSeconds: Math.max(0, Math.min(...left)), exceeded });
   }
+  const stored = same?.stations ?? 0;
   const after =
     unit === 'rides'
       ? used + 1
-      : used + (stations ?? 0) + (same ? (leaveStations ?? 0) - (same.stations ?? 0) : 0);
+      : used + (stations ?? 0) + (same ? (leaveStations ?? stored) - stored : 0);
   const exceeded = allowed !== null && after > allowed;
   return result({
     amount: amountView({ unit, used: after, allowed }),
@@ -388,14 +389,16 @@ export const enterPreview = (view, { type, stations = null, leaveStations = null
 
 /**
  * What another number of stations would make of an entry, while it stays open or (`leaving`, and for a finished
- * one) afterwards, when only the operator decides. No consequence when nothing is added, or when the open entry is
- * above the limit already. Null when stations are not what is limited.
+ * one) afterwards, when only the operator decides. Without a number (null) saving clears the stored one, and leaving
+ * keeps it. No consequence when nothing is added, or when the open entry is above the limit already. Null when
+ * stations are not what is limited.
  */
 export const stationsPreview = (view, entry, stations, { leaving = false } = {}) => {
   const item = view.types.find((candidate) => candidate.type === entry.type);
   if (item?.total.unit !== 'stations') return null;
   const { used, allowed } = item.total;
-  const after = used - (entry.stations ?? 0) + (stations ?? 0);
+  const stored = entry.stations ?? 0;
+  const after = used - stored + (stations ?? (leaving ? stored : 0));
   const exceeded = allowed !== null && after > allowed;
   let consequence = null;
   if (exceeded && after > used) {
