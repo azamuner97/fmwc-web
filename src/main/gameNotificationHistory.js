@@ -39,6 +39,7 @@ export const retainGameNotificationHistory = (items, membership, generation, now
       occurredAt: item.occurredAt,
       timeZone: item.timeZone,
       message: item.message,
+      ...(item.messageDe ? { messageDe: item.messageDe } : {}),
       ...(item.audience === 'user' || isLiveRecipientAudience(item.audience)
         ? { recipientMemberId: item.recipientMemberId, sourceMemberId: item.sourceMemberId }
         : {}),

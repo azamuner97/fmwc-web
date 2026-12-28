@@ -16,7 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useCatch } from '../reactHelper';
-import fetchOrThrow from '../common/util/fetchOrThrow';
+import { useLocalization } from '../common/components/LocalizationProvider';
 import {
   SPEEDHUNT_PINGS,
   SPEEDHUNT_REQUESTS,
@@ -32,11 +32,18 @@ import {
   timetableSlotsView,
   timetableView,
 } from './gameView';
+import useGamePost from './useGamePost';
 import useGameTranslation from './useGameTranslation';
 import useNow from './useNow';
 import TimetableCard from './TimetableCard';
 import SpeedhuntPingHistory from './SpeedhuntPingHistory';
-import { capitalized, memberLabel, nameWithGroup, requestStateColors } from './gameText';
+import {
+  capitalized,
+  memberLabel,
+  nameWithGroup,
+  requestStateColors,
+  serverText,
+} from './gameText';
 
 const actionLabels = {
   speedhuntStaticPing: 'gameActionStaticPing',
@@ -134,6 +141,7 @@ const ParticipantRow = ({ participant, limits, actions, controls, onAction, busy
 
 const RequestsCard = ({ requests, members }) => {
   const t = useGameTranslation();
+  const { language } = useLocalization();
   // Spectators (members) see names, which repeat across groups; hunters see roster labels that name the group.
   const label = (name, role, number) =>
     members && name ? nameWithGroup(t, name, role, number) : name;
@@ -178,7 +186,7 @@ const RequestsCard = ({ requests, members }) => {
                     secondary={[
                       formatClock(request.createdAt, true),
                       label(request.requesterLabel, request.requesterRole, request.requesterNumber),
-                      request.message,
+                      serverText(request, language),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -203,6 +211,7 @@ const RequestsCard = ({ requests, members }) => {
  */
 const HunterGameView = ({ game, controls }) => {
   const t = useGameTranslation();
+  const post = useGamePost();
   const now = useNow();
   const socket = useSelector((state) => state.session.socket);
   const [busy, setBusy] = useState(false);
@@ -232,11 +241,7 @@ const HunterGameView = ({ game, controls }) => {
   const run = useCatch(async (body) => {
     setBusy(true);
     try {
-      await fetchOrThrow('/api/game-requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      await post('/api/game-requests', body);
     } finally {
       setBusy(false);
       requestGameSync();

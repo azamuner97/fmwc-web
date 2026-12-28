@@ -111,6 +111,22 @@ export const blockedButton = {
   '&:hover, &:active': { boxShadow: 'none', bgcolor: 'action.disabledBackground' },
 };
 
+/**
+ * What the server says to members (alerts, answers to requests, refusals) comes in both languages the game has: the
+ * German text in the German app, the English one in every other language.
+ */
+export const serverText = (item, language) =>
+  (language === 'de' && item?.messageDe) || item?.message;
+
+/** The reason in a refusal's body, in the app's language; a body without one (a proxy's page) stays as it is. */
+export const refusalText = (body, language) => {
+  try {
+    return serverText(JSON.parse(body), language) || body;
+  } catch {
+    return body;
+  }
+};
+
 export const requestStateColors = {
   pending: 'default',
   awaitingApproval: 'warning',

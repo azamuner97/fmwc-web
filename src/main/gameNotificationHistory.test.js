@@ -7,6 +7,7 @@ import {
   formatGameNotificationTime,
   mergeNotificationEntries,
 } from './gameNotificationHistory.js';
+import { serverText } from '../game/gameText.js';
 const generation = '12345678-1234-1234-1234-123456789abc';
 // The membership /api/game-status names.
 const member = { userId: 5, gameSessionId: 3, memberId: 40, role: 'hunter', number: 1 };
@@ -46,6 +47,32 @@ test('history validates audience, generation and schema and strips unknown metad
   );
   assert.equal(items.length, 1);
   assert.equal(items[0].privateDevice, undefined);
+});
+test('history keeps the German text and rejects a broken one', () => {
+  const items = retainGameNotificationHistory(
+    [
+      alert({ messageDe: 'Nachricht' }),
+      alert({ id: 'english', messageDe: null }),
+      alert({ id: 'blank', messageDe: ' ' }),
+      alert({ id: 'number', messageDe: 5 }),
+    ],
+    member,
+    generation,
+    now,
+  );
+  assert.deepEqual(
+    items.map((item) => [item.id, item.messageDe]),
+    [
+      ['one', 'Nachricht'],
+      ['english', undefined],
+    ],
+  );
+  assert.deepEqual(
+    ['de', 'en', 'fr'].map((language) => serverText(items[0], language)),
+    ['Nachricht', 'message', 'message'],
+  );
+  assert.equal(serverText(items[1], 'de'), 'message');
+  assert.equal(serverText(null, 'de'), undefined);
 });
 test('history keeps this member targeted fields and rejects another recipient', () => {
   const targeted = alert({

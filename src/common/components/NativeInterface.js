@@ -5,6 +5,7 @@ import { useAsyncTask } from '../../reactHelper';
 import { sessionActions } from '../../store';
 import fetchOrThrow from '../util/fetchOrThrow';
 import { addNotificationToken } from '../util/notificationTokens';
+import { useLocalization } from './LocalizationProvider';
 
 export const nativeEnvironment =
   window.appInterface || (window.webkit && window.webkit.messageHandlers.appInterface);
@@ -65,6 +66,9 @@ const NativeInterface = () => {
 
   const user = useSelector((state) => state.session.user);
   const [notificationToken, setNotificationToken] = useState(null);
+  // The phone as this account registered it; a new object after each registration, also of the same token.
+  const [registration, setRegistration] = useState(() => ({ token: storedNotificationToken() }));
+  const { language } = useLocalization();
 
   useEffect(() => {
     const listener = (token) => setNotificationToken(token);
@@ -108,10 +112,26 @@ const NativeInterface = () => {
           dispatch(sessionActions.updateUser(registeredUser));
         }
         setNotificationToken(null);
+        setRegistration({ token: notificationToken });
       }
     },
     [user, notificationToken, setNotificationToken, dispatch],
   );
+
+  // The server sends this phone its game pushes in the language the app shows. Best effort: without a report it
+  // keeps the last one, and the next start of the app reports again.
+  const userId = user?.id;
+  useEffect(() => {
+    if (!nativeEnvironment || !userId || !registration.token) return undefined;
+    const controller = new AbortController();
+    fetch('/api/game-notifications/language', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language, token: registration.token }),
+      signal: controller.signal,
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [userId, registration, language]);
 
   return null;
 };

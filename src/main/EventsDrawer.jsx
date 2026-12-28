@@ -17,8 +17,9 @@ import { makeStyles } from 'tss-react/mui';
 import DeleteIcon from '@mui/icons-material/Delete';
 import CloseIcon from '@mui/icons-material/Close';
 import { formatNotificationTitle, formatTime } from '../common/util/formatter';
-import { useTranslation } from '../common/components/LocalizationProvider';
+import { useLocalization, useTranslation } from '../common/components/LocalizationProvider';
 import { eventsActions, gameNotificationsActions } from '../store';
+import { serverText } from '../game/gameText';
 import { formatGameNotificationTime, mergeNotificationEntries } from './gameNotificationHistory';
 import useFeatures from '../common/util/useFeatures';
 import { requestGameNotificationSync } from './gameNotificationSync';
@@ -42,6 +43,7 @@ const EventsDrawer = ({ open, onClose }) => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const t = useTranslation();
+  const { language } = useLocalization();
   // Game texts exist in English and German only; the others fall back to English.
   const gt = useGameTranslation();
   const features = useFeatures();
@@ -131,7 +133,10 @@ const EventsDrawer = ({ open, onClose }) => {
                 </IconButton>
               }
             >
-              <ListItemText primary={event.message} secondary={formatGameNotificationTime(event)} />
+              <ListItemText
+                primary={serverText(event, language)}
+                secondary={formatGameNotificationTime(event)}
+              />
             </ListItem>
           ) : (
             <ListItemButton

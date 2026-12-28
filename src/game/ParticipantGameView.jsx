@@ -23,7 +23,7 @@ import {
 import { yellow } from '@mui/material/colors';
 import { useCatch } from '../reactHelper';
 import { snackBarDurationLongMs } from '../common/util/duration';
-import fetchOrThrow from '../common/util/fetchOrThrow';
+import { useLocalization } from '../common/components/LocalizationProvider';
 import {
   JOKER_REQUESTS,
   JOKER_TYPES,
@@ -52,6 +52,7 @@ import {
   timetableView,
   withPlannedBreaks,
 } from './gameView';
+import useGamePost from './useGamePost';
 import useGameTranslation from './useGameTranslation';
 import useNow from './useNow';
 import TimetableCard from './TimetableCard';
@@ -60,7 +61,13 @@ import FakePlanDialog from './FakePlanDialog';
 import BreakPlanDialog from './BreakPlanDialog';
 import JokerIcon from './JokerIcon';
 import TransportCard from './TransportCard';
-import { blockedButton, capitalized, durationLabel, requestStateColors } from './gameText';
+import {
+  blockedButton,
+  capitalized,
+  durationLabel,
+  requestStateColors,
+  serverText,
+} from './gameText';
 import { ownTrackerId } from '../main/gameMap';
 
 const jokerLabels = {
@@ -116,13 +123,6 @@ const coordinate = (item) =>
 
 // "20 min" or "1:30 min"; null for no duration.
 const durationText = (t, seconds) => durationLabel(t, seconds) || null;
-
-const post = (url, body) =>
-  fetchOrThrow(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
-  });
 
 // What the member has of a joker, as small cards; a count of zero has none.
 const countCards = [
@@ -273,6 +273,7 @@ const ReservationsCard = ({ reservations, onCancel, busy }) => {
 
 const RequestsCard = ({ requests, memberId, onCancel, busy }) => {
   const t = useGameTranslation();
+  const { language } = useLocalization();
   return (
     <Card variant="outlined">
       <CardContent sx={{ pb: 0 }}>
@@ -285,7 +286,7 @@ const RequestsCard = ({ requests, memberId, onCancel, busy }) => {
             const details = [
               formatClock(request.createdAt, true),
               durationText(t, request.parameters?.durationSeconds),
-              request.message,
+              serverText(request, language),
             ]
               .filter(Boolean)
               .join(' · ');
@@ -340,6 +341,7 @@ const RequestsCard = ({ requests, memberId, onCancel, busy }) => {
  */
 const ParticipantGameView = ({ game, membership }) => {
   const t = useGameTranslation();
+  const post = useGamePost();
   const now = useNow();
   const socket = useSelector((state) => state.session.socket);
   // The fake picker starts at the member's own tracker, found by its role marker.
@@ -462,12 +464,10 @@ const ParticipantGameView = ({ game, membership }) => {
 
   const cancel = (url) =>
     run(async () => {
-      const response = await fetch(url, { method: 'POST' });
-      if (response.status === 409) {
-        throw new Error(t('gameCancelPlanConflict'));
-      }
-      if (!response.ok) {
-        throw new Error(await response.text());
+      try {
+        await post(url);
+      } catch (error) {
+        throw error.status === 409 ? new Error(t('gameCancelPlanConflict')) : error;
       }
     });
 

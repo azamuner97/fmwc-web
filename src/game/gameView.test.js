@@ -9,7 +9,9 @@ import {
   liveShareReason,
   memberLabel,
   nameWithGroup,
+  refusalText,
   roleText,
+  serverText,
 } from './gameText.js';
 import {
   JOKER_REQUESTS,
@@ -1497,4 +1499,23 @@ test('an open fake picker uses fresh slots and stays pinned to the original hunt
     }),
     null,
   );
+});
+
+test('answers and refusals of the server read in the app language, German or else English', () => {
+  const answer = { message: 'You are already on a break.', messageDe: 'Du machst schon Pause.' };
+  assert.equal(serverText(answer, 'de'), answer.messageDe);
+  assert.equal(serverText(answer, 'fr'), answer.message);
+  assert.equal(serverText({ message: 'English only', messageDe: null }, 'de'), 'English only');
+  assert.equal(refusalText(JSON.stringify(answer), 'de'), answer.messageDe);
+  assert.equal(refusalText(JSON.stringify(answer), 'en'), answer.message);
+  // Whatever carries no reason for members stays as it came: a stack trace, a proxy's page, other JSON.
+  for (const body of [
+    'x.y.Exception: Broken\n\tat a.b',
+    '<html>502</html>',
+    '',
+    'null',
+    '{"errors":[]}',
+  ]) {
+    assert.equal(refusalText(body, 'de'), body);
+  }
 });

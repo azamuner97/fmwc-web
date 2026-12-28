@@ -238,7 +238,7 @@ test('player rows: each state with its severity, deadline and text', () => {
   );
   assert.equal(
     nowInfoText(t, result.info),
-    `Next: your timetable ping ${clock(20)} (20:00) · break planned ${clock(70)} · fake armed for ${clock(20)}`,
+    `Next: your Silenthunt-Ping ${clock(20)} (20:00) · break planned ${clock(70)} · fake armed for ${clock(20)}`,
   );
 });
 
@@ -674,7 +674,7 @@ test('hunter rows: speedhunt, live shares, circles, breaks, requests and the sum
   assert.equal(result.hidden, 1);
   assert.equal(
     nowInfoText(t, result.info),
-    `3 of 4 in game · 2 speedhunt jokers · next timetable ping ${clock(25)} (25:00)`,
+    `3 of 4 in game · 2 speedhunt jokers · next Silenthunt-Ping ${clock(25)} (25:00)`,
   );
 
   // A running speedhunt without a live ping; more circles; no circles at all.
@@ -853,7 +853,7 @@ test('spectator rows: names with roles, every live share with its audiences, mon
   assert.equal(byId(result, 'outside:12').deadline, iso(20));
   assert.equal(
     nowInfoText(t, result.info),
-    `3 of 4 in game · next timetable ping ${clock(25)} (25:00)`,
+    `3 of 4 in game · next Silenthunt-Ping ${clock(25)} (25:00)`,
   );
 
   // S2 shows once no geofence live ping covers it; stale GPS with its fix time; an overdue pair.
@@ -954,11 +954,11 @@ test('passed deadlines show as due until the next status read replaces the row',
   const quiet = playerStatus();
   assert.equal(
     nowInfoText(t, player(quiet, { timetable, now: NOW + 30000 }).info),
-    `Next: your timetable ping ${clock(1)} (0:30)`,
+    `Next: your Silenthunt-Ping ${clock(1)} (0:30)`,
   );
   assert.equal(
     nowInfoText(t, player(quiet, { timetable, now: NOW + 2 * 60000 }).info),
-    `Next: your timetable ping ${clock(30)} (28:00)`,
+    `Next: your Silenthunt-Ping ${clock(30)} (28:00)`,
   );
   // Nothing upcoming, or the game stopped: no info line.
   assert.equal(player(quiet).info, null);

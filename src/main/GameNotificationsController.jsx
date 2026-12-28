@@ -5,9 +5,11 @@ import CloseIcon from '@mui/icons-material/Close';
 import { gameNotificationsActions } from '../store';
 import { gameNotificationCache } from './gameNotificationCache';
 import { gameNotificationAccountKey } from './gameNotificationHistory';
+import { serverText } from '../game/gameText';
 import { selectGameMembership } from '../game/gameView';
 import useGameMembership from '../game/useGameMembership';
 import useGameTranslation from '../game/useGameTranslation';
+import { useLocalization } from '../common/components/LocalizationProvider';
 import { nativeEnvironment, storedNotificationToken } from '../common/components/NativeInterface';
 import { createShownGameAlertReport } from './shownGameAlert';
 import { createGameNotificationSync, listenGameNotificationSync } from './gameNotificationSync';
@@ -38,6 +40,7 @@ const GameNotificationsController = ({ playAlarm }) => {
   const store = useStore();
   // Game texts exist in English and German only; the others fall back to English.
   const t = useGameTranslation();
+  const { language } = useLocalization();
   // Membership comes from /api/game-status; without it there is no game journal to read.
   const membership = useGameMembership();
   const history = useSelector((state) => state.gameNotifications);
@@ -134,7 +137,7 @@ const GameNotificationsController = ({ playAlarm }) => {
           history.drawerVisible ? theme.zIndex.drawer - 1 : theme.zIndex.snackbar,
       }}
       open={visible && Boolean(active)}
-      message={active?.message}
+      message={serverText(active, language)}
       autoHideDuration={gameAlertDurationMs}
       resumeHideDuration={gameAlertDurationMs}
       action={

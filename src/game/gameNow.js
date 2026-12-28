@@ -1053,7 +1053,7 @@ export const nowText = (t, item) => ({
     .join(' · '),
 });
 
-/** The info line, e.g. "Next: your timetable ping 14:45 (12:55) · break planned 15:10". */
+/** The info line, e.g. "Next: your Silenthunt-Ping 14:45 (12:55) · break planned 15:10". */
 export const nowInfoText = (t, info) => {
   const items = info.parts.map((item) => partText(t, item)).join(' · ');
   return info.key ? t(info.key, { items }) : items;

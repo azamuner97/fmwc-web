@@ -113,6 +113,10 @@ export const isValidGameAlert = (alert) => {
     typeof alert.message !== 'string' ||
     !alert.message.trim() ||
     alert.message.length > 8192 ||
+    (alert.messageDe != null &&
+      (typeof alert.messageDe !== 'string' ||
+        !alert.messageDe.trim() ||
+        alert.messageDe.length > 8192)) ||
     typeof alert.timeZone !== 'string' ||
     !alert.timeZone.trim()
   )
