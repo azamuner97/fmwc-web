@@ -33,6 +33,8 @@ const SelectField = ({
   data,
   keyGetter = (item) => item.id,
   titleGetter = (item) => item.name,
+  // What an entry of the list shows, where more than the title.
+  optionGetter = titleGetter,
   helperText,
   placeholder,
   singleLine,
@@ -80,7 +82,7 @@ const SelectField = ({
         getOptionLabel={getOptionLabel}
         renderOption={({ key, ...props }, option) => (
           <li key={keyGetter(option) || key} {...props}>
-            {titleGetter(option)}
+            {optionGetter(option)}
           </li>
         )}
         isOptionEqualToValue={(option, selectedOption) =>

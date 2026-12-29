@@ -10,6 +10,22 @@ import { findFonts, toMapCoordinates } from './core/mapUtil';
 const onMouseEnter = () => (map.getCanvas().style.cursor = 'pointer');
 const onMouseLeave = () => (map.getCanvas().style.cursor = '');
 
+// The title, with a marker's card as a second line in the card's colour.
+const titleField = [
+  'case',
+  ['has', 'card'],
+  [
+    'format',
+    ['get', 'title'],
+    {},
+    '\n',
+    {},
+    ['get', 'card'],
+    { 'text-color': ['get', 'cardColor'] },
+  ],
+  ['get', 'title'],
+];
+
 const MapMarkers = ({ markers, showTitles, cluster, direction, onClick, disabled }) => {
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
@@ -46,7 +62,7 @@ const MapMarkers = ({ markers, showTitles, cluster, direction, onClick, disabled
             'icon-image': '{image}',
             'icon-size': iconScale,
             'icon-allow-overlap': true,
-            'text-field': '{title}',
+            'text-field': titleField,
             'text-allow-overlap': true,
             'text-anchor': 'bottom',
             'text-offset': [0, -2 * iconScale],
@@ -126,6 +142,7 @@ const MapMarkers = ({ markers, showTitles, cluster, direction, onClick, disabled
   }
 
   useMapLayer({
+    topmost: true,
     source: cluster ? { cluster: true, clusterMaxZoom: 14, clusterRadius: 50 } : undefined,
     layers,
     layersDeps: [

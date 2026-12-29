@@ -34,6 +34,7 @@ import scheduleReport from './common/scheduleReport';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import exportExcel from '../common/util/exportExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const columnsArray = [
   ['startTime', 'reportStartDate'],
@@ -58,6 +59,7 @@ const SummaryReportPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const devices = useSelector((state) => state.devices.items, deviceEquality(['id', 'name']));
+  const deviceLabel = useDeviceLabel();
 
   const distanceUnit = useAttributePreference('distanceUnit');
   const speedUnit = useAttributePreference('speedUnit');
@@ -94,7 +96,7 @@ const SummaryReportPage = () => {
     const rows = [];
     const deviceHeader = t('sharedDevice');
     items.forEach((item) => {
-      const row = { [deviceHeader]: devices[item.deviceId].name };
+      const row = { [deviceHeader]: deviceLabel(devices[item.deviceId]) };
       columns.forEach((key) => {
         const header = t(columnsMap.get(key));
         row[header] = formatValue(item, key);
@@ -121,7 +123,7 @@ const SummaryReportPage = () => {
     const value = item[key];
     switch (key) {
       case 'deviceId':
-        return devices[value].name;
+        return deviceLabel(devices[value]);
       case 'startTime':
         return formatTime(value, 'date');
       case 'startOdometer':
@@ -186,7 +188,7 @@ const SummaryReportPage = () => {
           {!loading ? (
             items.map((item) => (
               <TableRow key={`${item.deviceId}_${Date.parse(item.startTime)}`}>
-                <TableCell>{devices[item.deviceId].name}</TableCell>
+                <TableCell>{deviceLabel(devices[item.deviceId])}</TableCell>
                 {columns.map((key) => (
                   <TableCell key={key}>{formatValue(item, key)}</TableCell>
                 ))}

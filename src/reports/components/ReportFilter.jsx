@@ -17,6 +17,10 @@ import SplitButton from '../../common/components/SplitButton';
 import SelectField from '../../common/components/SelectField';
 import { useRestriction } from '../../common/util/permissions';
 import { deviceEquality } from '../../common/util/deviceEquality';
+import DeviceName from '../../common/components/DeviceName';
+import { useDeviceLabel } from '../../common/util/useDeviceCards';
+import useGameMembership from '../../game/useGameMembership';
+import { withoutOwnCopies } from '../../main/gameMap';
 
 export const updateReportParams = (searchParams, setSearchParams, key, values) => {
   const newParams = new URLSearchParams(searchParams);
@@ -36,6 +40,7 @@ const ReportFilter = ({
   loading,
   formats,
   periodLimit,
+  otherSelected = false,
 }) => {
   const { classes } = useReportStyles();
   const t = useTranslation();
@@ -45,13 +50,17 @@ const ReportFilter = ({
   const readonly = useRestriction('readonly');
 
   const devices = useSelector((state) => state.devices.items, deviceEquality(['id', 'name']));
+  const membership = useGameMembership();
   const groups = useSelector((state) => state.groups.items);
+  const deviceLabel = useDeviceLabel();
   const deviceList = useMemo(
     () => [
       { id: 'all', name: t('notificationAlways') },
-      ...Object.values(devices).sort((a, b) => a.name.localeCompare(b.name)),
+      ...Object.values(withoutOwnCopies(devices, membership)).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
     ],
-    [devices, t],
+    [devices, membership, t],
   );
   const groupList = useMemo(
     () => Object.values(groups).sort((a, b) => a.name.localeCompare(b.name)),
@@ -79,7 +88,7 @@ const ReportFilter = ({
     if (deviceType === 'single' && !deviceIds.length) {
       return true;
     }
-    if (deviceType === 'multiple' && !deviceIds.length && !groupIds.length) {
+    if (deviceType === 'multiple' && !deviceIds.length && !groupIds.length && !otherSelected) {
       return true;
     }
     if (selectedOption === 'schedule' && (!description || !calendarId)) {
@@ -211,6 +220,8 @@ const ReportFilter = ({
               deviceType === 'multiple' ? deviceList : deviceList.filter((it) => it.id !== 'all')
             }
             value={deviceType === 'multiple' ? deviceIds : deviceIds.find(() => true)}
+            titleGetter={deviceLabel}
+            optionGetter={(device) => <DeviceName device={device} />}
             allValue="all"
             onChange={(e) => {
               const values =

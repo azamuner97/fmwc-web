@@ -36,6 +36,11 @@ import { devicesActions } from '../../store';
 import { useCatch, useCatchCallback } from '../../reactHelper';
 import { useAttributePreference } from '../util/preferences';
 import fetchOrThrow from '../util/fetchOrThrow';
+import MarkerCard from './MarkerCard';
+import { useDeviceCard } from '../util/useDeviceCards';
+import useGameTranslation from '../../game/useGameTranslation';
+import { ownOldLocation } from '../../game/gameNow';
+import { formatClock } from '../../game/gameView';
 
 const useStyles = makeStyles()((theme, { desktopPadding, bottomOffset = 0 }) => ({
   card: {
@@ -55,6 +60,13 @@ const useStyles = makeStyles()((theme, { desktopPadding, bottomOffset = 0 }) => 
       color: theme.palette.common.white,
       mixBlendMode: 'difference',
     },
+  },
+  markerCard: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: theme.spacing(1),
+    padding: theme.spacing(0.5, 2, 0),
   },
   content: {
     paddingTop: theme.spacing(1),
@@ -118,6 +130,7 @@ const StatusCard = ({
   disableActions,
   desktopPadding = 0,
   bottomOffset = 0,
+  live = false,
 }) => {
   const { classes } = useStyles({ desktopPadding, bottomOffset });
   const navigate = useNavigate();
@@ -130,6 +143,12 @@ const StatusCard = ({
   const shareDisabled = useSelector((state) => state.session.server.attributes.disableShare);
   const user = useSelector((state) => state.session.user);
   const device = useSelector((state) => state.devices.items[deviceId]);
+
+  const gameT = useGameTranslation();
+  const card = useDeviceCard(device);
+  const gameStatus = useSelector((state) => state.game.status);
+  // Only on the live map: an old location of the own tracker, which a fine GPS dot would hide.
+  const oldLocation = live && card?.card === 'server' ? ownOldLocation(gameStatus) : null;
 
   const deviceImage = device?.attributes?.deviceImage;
 
@@ -197,6 +216,18 @@ const StatusCard = ({
                   </IconButton>
                 </div>
               </CardMedia>
+              {card && (
+                <div className={classes.markerCard}>
+                  <MarkerCard {...card} />
+                  {oldLocation && (
+                    <Typography variant="body2" color="warning.main">
+                      {oldLocation.since
+                        ? gameT('gameNowGpsSince', { time: formatClock(oldLocation.since) })
+                        : gameT('gameNowGpsStale')}
+                    </Typography>
+                  )}
+                </div>
+              )}
               {position && (
                 <CardContent className={classes.content}>
                   <Table size="small" className={classes.table}>

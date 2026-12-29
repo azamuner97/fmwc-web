@@ -24,6 +24,8 @@ import MapScale from '../map/MapScale';
 import BackIcon from '../common/components/BackIcon';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import { deviceEquality } from '../common/util/deviceEquality';
+import DeviceName from '../common/components/DeviceName';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const useStyles = makeStyles()((theme) => ({
   root: {
@@ -66,6 +68,7 @@ const EmulatorPage = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const t = useTranslation();
+  const deviceLabel = useDeviceLabel();
 
   const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
 
@@ -127,6 +130,8 @@ const EmulatorPage = () => {
                 label={t('reportDevice')}
                 data={Object.values(devices).sort((a, b) => a.name.localeCompare(b.name))}
                 value={deviceId}
+                titleGetter={deviceLabel}
+                optionGetter={(device) => <DeviceName device={device} />}
                 onChange={(e) => dispatch(devicesActions.selectId(e.target.value))}
                 fullWidth
               />

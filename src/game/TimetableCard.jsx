@@ -20,7 +20,7 @@ const PAST_SHOWN = 5;
 const UPCOMING_SHOWN = 20;
 
 /** Recent and upcoming timetable times, with a countdown and individual ping states where available. */
-const TimetableCard = ({ pings, title, showNames, planned = new Set(), onPlan }) => {
+const TimetableCard = ({ pings, title, showNames, planned = new Set(), onPlan, emptyText }) => {
   const t = useGameTranslation();
   const past = pings.filter((item) => !item.upcoming).slice(-PAST_SHOWN);
   const upcoming = pings.filter((item) => item.upcoming).slice(0, UPCOMING_SHOWN);
@@ -90,7 +90,7 @@ const TimetableCard = ({ pings, title, showNames, planned = new Set(), onPlan })
         </List>
       ) : (
         <CardContent>
-          <Typography color="textSecondary">{t('gamePingsEmpty')}</Typography>
+          <Typography color="textSecondary">{emptyText ?? t('gamePingsEmpty')}</Typography>
         </CardContent>
       )}
     </Card>

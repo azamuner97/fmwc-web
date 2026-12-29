@@ -13,10 +13,12 @@ import SettingsMenu from './components/SettingsMenu';
 import { formatNotificationTitle } from '../common/util/formatter';
 import PageLayout from '../common/components/PageLayout';
 import useSettingsStyles from './common/useSettingsStyles';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const UserConnectionsPage = () => {
   const { classes } = useSettingsStyles();
   const t = useTranslation();
+  const deviceLabel = useDeviceLabel();
 
   const { id } = useParams();
 
@@ -32,12 +34,12 @@ const UserConnectionsPage = () => {
           </AccordionSummary>
           <AccordionDetails className={classes.details}>
             <LinkField
-              endpointAll="/api/devices?all=true&excludeAttributes=true"
-              endpointLinked={`/api/devices?userId=${id}&excludeAttributes=true`}
+              endpointAll="/api/devices?all=true"
+              endpointLinked={`/api/devices?userId=${id}`}
               baseId={id}
               keyBase="userId"
               keyLink="deviceId"
-              titleGetter={(it) => `${it.name} (${it.uniqueId})`}
+              titleGetter={(it) => `${deviceLabel(it)} (${it.uniqueId})`}
               label={t('deviceTitle')}
             />
             <LinkField

@@ -17,6 +17,7 @@ import fetchOrThrow from '../common/util/fetchOrThrow';
 import SelectField from '../common/components/SelectField';
 import exportExcel from '../common/util/exportExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const columnsArray = [
   ['geofenceId', 'sharedGeofence'],
@@ -35,6 +36,7 @@ const GeofenceReportPage = () => {
   const geofenceIds = useMemo(() => searchParams.getAll('geofenceId').map(Number), [searchParams]);
 
   const devices = useSelector((state) => state.devices.items, deviceEquality(['id', 'name']));
+  const deviceLabel = useDeviceLabel();
   const geofences = useSelector((state) => state.geofences.items);
 
   const [columns, setColumns] = usePersistedState('geofenceColumns', [
@@ -67,7 +69,7 @@ const GeofenceReportPage = () => {
   const onExport = useCatch(async () => {
     const sheets = new Map();
     items.forEach((item) => {
-      const deviceName = devices[item.deviceId].name;
+      const deviceName = deviceLabel(devices[item.deviceId]);
       if (!sheets.has(deviceName)) {
         sheets.set(deviceName, []);
       }
@@ -136,7 +138,7 @@ const GeofenceReportPage = () => {
               <TableRow
                 key={`${item.deviceId}_${item.geofenceId}_${item.startTime}_${item.endTime}`}
               >
-                <TableCell>{devices[item.deviceId]?.name || item.deviceId}</TableCell>
+                <TableCell>{deviceLabel(devices[item.deviceId]) || item.deviceId}</TableCell>
                 {columns.map((key) => (
                   <TableCell key={key}>{formatValue(item, key)}</TableCell>
                 ))}

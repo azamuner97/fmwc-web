@@ -1,4 +1,5 @@
 import { saveAs } from 'file-saver';
+import { sheetNames } from './sheetNames';
 
 const borderDefinition = {
   top: { style: 'thin' },
@@ -16,8 +17,9 @@ const exportExcel = async (title, fileName, sheets, theme) => {
   const workbook = new ExcelJS.Workbook();
   const headerColor = `FF${theme.palette.primary.main.replace('#', '').toUpperCase()}`;
 
-  sheets.forEach((rows, sheetTitle) => {
-    const worksheet = workbook.addWorksheet(sheetTitle);
+  const names = sheetNames([...sheets.keys()]);
+  [...sheets.values()].forEach((rows, sheetIndex) => {
+    const worksheet = workbook.addWorksheet(names[sheetIndex]);
     const headers = Object.keys(rows[0]);
 
     const titleRow = worksheet.addRow([title]);

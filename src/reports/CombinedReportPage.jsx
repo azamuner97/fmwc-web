@@ -27,6 +27,7 @@ import formatEventData from './common/formatEventData';
 import { eventIconKey } from '../map/core/preloadImages';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import { deviceEquality } from '../common/util/deviceEquality';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const columnsArray = [
   ['eventTime', 'positionFixTime'],
@@ -46,6 +47,7 @@ const CombinedReportPage = () => {
     (state) => state.devices.items,
     deviceEquality(['id', 'name', 'uniqueId']),
   );
+  const deviceLabel = useDeviceLabel();
   const speedUnit = useAttributePreference('speedUnit');
 
   const [columns, setColumns] = usePersistedState('combinedColumns', [
@@ -128,7 +130,7 @@ const CombinedReportPage = () => {
                 {items.map((item) => (
                   <MapRouteCoordinates
                     key={item.deviceId}
-                    name={devices[item.deviceId].name}
+                    name={deviceLabel(devices[item.deviceId])}
                     coordinates={item.route}
                     deviceId={item.deviceId}
                   />
@@ -182,7 +184,7 @@ const CombinedReportPage = () => {
                           ))) ||
                           ''}
                       </TableCell>
-                      <TableCell>{index ? '' : devices[item.deviceId].name}</TableCell>
+                      <TableCell>{index ? '' : deviceLabel(devices[item.deviceId])}</TableCell>
                       {columns.map((key) => (
                         <TableCell key={key}>{formatValue(item, event, key)}</TableCell>
                       ))}

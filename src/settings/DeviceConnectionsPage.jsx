@@ -14,10 +14,12 @@ import { formatNotificationTitle } from '../common/util/formatter';
 import PageLayout from '../common/components/PageLayout';
 import useFeatures from '../common/util/useFeatures';
 import useSettingsStyles from './common/useSettingsStyles';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const DeviceConnectionsPage = () => {
   const { classes } = useSettingsStyles();
   const t = useTranslation();
+  const deviceLabel = useDeviceLabel();
 
   const { id } = useParams();
 
@@ -40,6 +42,7 @@ const DeviceConnectionsPage = () => {
               baseId={id}
               keyBase="deviceId"
               keyLink="linkedDeviceId"
+              titleGetter={deviceLabel}
               label={t('deviceTitle')}
             />
             <LinkField

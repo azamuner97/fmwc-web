@@ -1,8 +1,18 @@
 import { useId, useEffect } from 'react';
 import { map } from './MapView';
 import { createMapSource } from './mapLayerUtils';
+import { topmostClick } from './topmostClick';
 
-const useMapLayer = ({ enabled = true, source, layers, layersDeps, data, dataDeps = [] }) => {
+/** With `topmost`, a tap on several of the layers that have it calls only the click listener of the topmost one. */
+const useMapLayer = ({
+  enabled = true,
+  source,
+  layers,
+  layersDeps,
+  data,
+  dataDeps = [],
+  topmost = false,
+}) => {
   const id = useId();
 
   useEffect(() => {
@@ -10,21 +20,28 @@ const useMapLayer = ({ enabled = true, source, layers, layersDeps, data, dataDep
       return;
     }
     map.addSource(id, createMapSource(source, data));
+    const releases = [];
     layers.forEach((layer) => {
       const { on, key, ...spec } = layer;
       const layerId = key ? `${id}-${key}` : id;
       map.addLayer({ ...spec, id: layerId, source: id });
       if (on) {
-        Object.entries(on).forEach(([type, listener]) => map.on(type, layerId, listener));
+        const listeners = { ...on };
+        if (topmost && on.click) {
+          const click = topmostClick(map, layerId, on.click);
+          listeners.click = click.listener;
+          releases.push(click.release);
+        }
+        Object.entries(listeners).forEach(([type, listener]) => {
+          map.on(type, layerId, listener);
+          releases.push(() => map.off(type, layerId, listener));
+        });
       }
     });
     return () => {
-      layers.forEach((layer) => {
-        const { on, key } = layer;
+      releases.forEach((release) => release());
+      layers.forEach(({ key }) => {
         const layerId = key ? `${id}-${key}` : id;
-        if (on) {
-          Object.entries(on).forEach(([type, listener]) => map.off(type, layerId, listener));
-        }
         if (map.getLayer(layerId)) {
           map.removeLayer(layerId);
         }

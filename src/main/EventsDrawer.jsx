@@ -24,6 +24,7 @@ import { formatGameNotificationTime, mergeNotificationEntries } from './gameNoti
 import useFeatures from '../common/util/useFeatures';
 import { requestGameNotificationSync } from './gameNotificationSync';
 import useGameTranslation from '../game/useGameTranslation';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const useStyles = makeStyles()((theme) => ({
   drawer: {
@@ -46,6 +47,7 @@ const EventsDrawer = ({ open, onClose }) => {
   const { language } = useLocalization();
   // Game texts exist in English and German only; the others fall back to English.
   const gt = useGameTranslation();
+  const deviceLabel = useDeviceLabel();
   const features = useFeatures();
 
   const devices = useSelector((state) => state.devices.items);
@@ -145,7 +147,9 @@ const EventsDrawer = ({ open, onClose }) => {
               disabled={!event.id}
             >
               <ListItemText
-                primary={`${devices[event.deviceId]?.name} • ${formatType(event)}`}
+                primary={[deviceLabel(devices[event.deviceId]), formatType(event)]
+                  .filter(Boolean)
+                  .join(' • ')}
                 secondary={formatTime(event.eventTime, 'seconds')}
               />
               <IconButton

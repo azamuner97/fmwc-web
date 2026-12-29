@@ -14,6 +14,7 @@ import {
   serverText,
 } from './gameText.js';
 import {
+  GAME_INVALIDATIONS,
   JOKER_REQUESTS,
   JOKER_TYPES,
   availableDurations,
@@ -31,6 +32,7 @@ import {
   gameAccountKey,
   gameMemberKey,
   gameMembership,
+  gameMembershipKnown,
   holdsJokers,
   hunterProximityListView,
   hunterProximityRequest,
@@ -177,6 +179,8 @@ test('game invalidations and reconnects ask for a sync', () => {
   assert.ok(isGameInvalidation(['game-timetable']));
   assert.ok(isGameInvalidation(['game-speedhunt-history']));
   assert.ok(isGameInvalidation(['game-transport']));
+  assert.ok(isGameInvalidation(['game-sent']));
+  assert.ok(!GAME_INVALIDATIONS.includes('game-sent'), 'it does not reload the rest of the game');
   assert.ok(!isGameInvalidation(['game-notifications', 'game-proximity']));
   assert.ok(!isGameInvalidation(undefined));
   const calls = [];
@@ -1518,4 +1522,15 @@ test('answers and refusals of the server read in the app language, German or els
   ]) {
     assert.equal(refusalText(body, 'de'), body);
   }
+});
+
+test('membership is settled with the first answer, and at once for administrators', () => {
+  const user = { id: 5 };
+  assert.equal(gameMembershipKnown(user, { key: null, membership: 'unknown' }), false);
+  assert.equal(gameMembershipKnown(user, { key: '5', membership: 'unknown' }), false);
+  assert.equal(gameMembershipKnown(user, { key: '6', membership: 'member' }), false);
+  assert.equal(gameMembershipKnown(user, { key: '5', membership: 'member' }), true);
+  assert.equal(gameMembershipKnown(user, { key: '5', membership: 'none' }), true);
+  const administrator = { id: 1, administrator: true };
+  assert.equal(gameMembershipKnown(administrator, { key: null, membership: 'unknown' }), true);
 });

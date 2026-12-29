@@ -1,11 +1,25 @@
 import * as maplibregl from 'maplibre-gl';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { usePreference } from '../../common/util/preferences';
 import { map } from '../core/MapView';
 import { toMapCoordinates } from '../core/mapUtil';
 
-const MapDefaultCamera = ({ filteredPositions }) => {
+/** A ref that says whether the member has moved the map, or centred it on the GPS dot, since the page opened. */
+export const useMapMoved = () => {
+  const movedRef = useRef(false);
+  useEffect(() => {
+    const onMoveStart = (event) => {
+      if (event.originalEvent || event.locationControl) movedRef.current = true;
+    };
+    map.on('movestart', onMoveStart);
+    return () => map.off('movestart', onMoveStart);
+  }, []);
+  return movedRef;
+};
+
+/** Moves the map to its usual place once, unless the member was faster (`movedRef` of useMapMoved). */
+const MapDefaultCamera = ({ filteredPositions, movedRef }) => {
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
 
   const defaultLatitude = usePreference('latitude');
@@ -15,7 +29,7 @@ const MapDefaultCamera = ({ filteredPositions }) => {
   const [initialized, setInitialized] = useState(false);
 
   useEffect(() => {
-    if (initialized) return;
+    if (initialized || movedRef.current) return;
     const selectedPosition = filteredPositions.find(
       (position) => position.deviceId === selectedDeviceId,
     );
@@ -64,6 +78,7 @@ const MapDefaultCamera = ({ filteredPositions }) => {
     defaultLongitude,
     defaultZoom,
     filteredPositions,
+    movedRef,
   ]);
 
   return null;

@@ -36,6 +36,7 @@ import MapScale from '../map/MapScale';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import exportExcel from '../common/util/exportExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const columnsArray = [
   ['startTime', 'reportStartTime'],
@@ -60,6 +61,7 @@ const TripReportPage = () => {
   const theme = useTheme();
 
   const devices = useSelector((state) => state.devices.items, deviceEquality(['id', 'name']));
+  const deviceLabel = useDeviceLabel();
 
   const distanceUnit = useAttributePreference('distanceUnit');
   const speedUnit = useAttributePreference('speedUnit');
@@ -128,7 +130,7 @@ const TripReportPage = () => {
   const onExport = useCatch(async () => {
     const sheets = new Map();
     items.forEach((item) => {
-      const deviceName = devices[item.deviceId].name;
+      const deviceName = deviceLabel(devices[item.deviceId]);
       if (!sheets.has(deviceName)) {
         sheets.set(deviceName, []);
       }
@@ -183,7 +185,7 @@ const TripReportPage = () => {
     const value = item[key];
     switch (key) {
       case 'deviceId':
-        return devices[value].name;
+        return deviceLabel(devices[value]);
       case 'startTime':
       case 'endTime':
         return formatTime(value, 'minutes');
@@ -279,7 +281,7 @@ const TripReportPage = () => {
                         </IconButton>
                       </div>
                     </TableCell>
-                    <TableCell>{devices[item.deviceId].name}</TableCell>
+                    <TableCell>{deviceLabel(devices[item.deviceId])}</TableCell>
                     {columns.map((key) => (
                       <TableCell key={key}>{formatValue(item, key)}</TableCell>
                     ))}

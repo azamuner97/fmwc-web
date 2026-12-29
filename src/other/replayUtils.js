@@ -188,6 +188,75 @@ export const getReplaySnapshot = (tracks, replayTime) => {
   return snapshot;
 };
 
+/**
+ * A track of sent pings: per receiving group its pings (`audiences`, `sentAt` and a place) in the order of sending.
+ * Unlike a device, a ping is what the group knows until its next one, however long that takes. The last ping of a
+ * group before the period is therefore kept as well.
+ */
+export const buildReplayPingTrack = (key, pings, fromTime, toTime) => {
+  const channels = new Map();
+  pings
+    .map((ping) => ({ ...ping, _replayTime: Date.parse(ping.sentAt) }))
+    .filter((ping) => ping._replayTime <= toTime)
+    .sort((first, second) => first._replayTime - second._replayTime)
+    .forEach((ping) =>
+      ping.audiences.forEach((audience) => {
+        const channel = channels.get(audience);
+        if (!channel || ping._replayTime <= fromTime) channels.set(audience, [ping]);
+        else channel.push(ping);
+      }),
+    );
+  return { key, channels };
+};
+
+/** Every ping of the track once. */
+export const replayTrackPings = (track) => [...new Set([...track.channels.values()].flat())];
+
+/**
+ * From the first to the last position or ping in the period. Pings from before it do not widen this; when there is
+ * nothing else, they apply for the whole period, as far as it has passed.
+ */
+export const getReplayRange = (positions, pingTracks, { fromTime, toTime }, now = Date.now()) => {
+  const pings = pingTracks.flatMap(replayTrackPings);
+  const range = getReplayTimeRange([
+    ...positions,
+    ...pings.filter((ping) => ping._replayTime >= fromTime),
+  ]);
+  if (range || !pings.length) return range;
+  return { fromTime, toTime: clampReplayTime(now, fromTime, toTime) };
+};
+
+/** The last ping of each group at a time; one that several groups still have is one item with these groups. */
+export const getReplayPingSnapshot = (track, replayTime) => {
+  const audiencesByPing = new Map();
+  track.channels.forEach((pings, audience) => {
+    const ping = findPositionAtOrBefore(pings, replayTime);
+    if (ping) {
+      audiencesByPing.set(ping, [...(audiencesByPing.get(ping) || []), audience]);
+    }
+  });
+  return [...audiencesByPing].map(([ping, audiences]) => ({ ...ping, audiences }));
+};
+
+/**
+ * A function for the pings of all tracks at a time. It returns the same array as before while the same pings apply, so
+ * that a tick of the replay changes nothing on the map.
+ */
+export const createReplayPingSnapshots = (tracks) => {
+  let current = null;
+  let snapshot = [];
+  return (replayTime) => {
+    const next = tracks.flatMap((track) =>
+      [...track.channels.values()].map((pings) => findPositionAtOrBefore(pings, replayTime)),
+    );
+    if (!current || next.some((ping, index) => ping !== current[index])) {
+      current = next;
+      snapshot = tracks.flatMap((track) => getReplayPingSnapshot(track, replayTime));
+    }
+    return snapshot;
+  };
+};
+
 export const clampReplayTime = (value, fromTime, toTime) =>
   Math.min(toTime, Math.max(fromTime, value));
 

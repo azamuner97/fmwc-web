@@ -7,9 +7,11 @@ import {
   gameMapFilter,
   inGameSession,
   isMirrorDevice,
+  isOwnCopy,
   ownTrackerId,
   participantKey,
   shouldClearSelectedDevice,
+  withoutOwnCopies,
 } from './gameMap.js';
 import { devicesActions, devicesReducer } from '../store/devices.js';
 
@@ -96,14 +98,46 @@ test('hunters are never catchable participants', () => {
   assert.deepEqual(visible(user, hunterCaught), ['11', '12', '13', '21', '22', '31', '41']);
 });
 
-test('an active participant keeps their real tracker and hides every own outgoing mirror', () => {
+test('members keep their real tracker and never see a copy of their own location', () => {
   assert.deepEqual(visible(user, game('player', 1)), ['11', '21', '22', '31', '41']);
   assert.deepEqual(visible(user, game('supporter', 2)), ['11', '12', '13', '21', '31', '41']);
+
+  const withHunterCopies = {
+    ...devices,
+    32: { id: 32, category: 'person', attributes: marker('hunter', 1, true) },
+    33: { id: 33, category: 'person', attributes: marker('hunter', 2, true) },
+  };
+  const shown = (filterUser, filterGame) =>
+    Object.keys(filterLiveDevices(withHunterCopies, gameMapFilter(filterUser, filterGame)));
+  assert.deepEqual(shown(user, game('hunter', 1)), [
+    '11',
+    '12',
+    '13',
+    '21',
+    '22',
+    '31',
+    '33',
+    '41',
+  ]);
+  assert.ok(shown(user, game('player', 1)).includes('32'), "a hunter's copy with the same number");
   assert.deepEqual(
-    visible(user, game('hunter', 1)),
-    ['11', '12', '13', '21', '22', '31', '41'],
-    'hunters have no own participant mirrors to hide',
+    shown(administrator, { key: null, status: null }),
+    Object.keys(withHunterCopies),
   );
+});
+
+test('the pickers leave out only the own copies', () => {
+  const membership = { gameSessionId: 3, role: 'player', number: 1 };
+  assert.deepEqual(Object.keys(withoutOwnCopies(devices, membership)), [
+    '11',
+    '21',
+    '22',
+    '31',
+    '41',
+  ]);
+  assert.deepEqual(withoutOwnCopies(devices, null), devices);
+  assert.equal(isOwnCopy(devices[12], { ...membership, gameSessionId: 4 }), false);
+  assert.equal(isOwnCopy(devices[12], { ...membership, number: null }), false);
 });
 
 test('administrators and accounts without known membership see the map unfiltered', () => {
@@ -156,13 +190,12 @@ test('live positions and selection follow the visible device collection', () => 
   assert.equal(shouldClearSelectedDevice(null, shown), false);
 });
 
-test('the own real tracker is found by its session and role markers, never a mirror', () => {
-  const membership = { gameSessionId: 3, role: 'player', number: 1 };
-  assert.equal(ownTrackerId(devices, membership), 11);
-  assert.equal(ownTrackerId(devices, { ...membership, role: 'supporter', number: 2 }), 21);
-  assert.equal(ownTrackerId({ 12: devices[12] }, membership), null);
-  assert.equal(ownTrackerId(devices, { ...membership, role: 'hunter' }), null);
-  assert.equal(ownTrackerId(devices, null), null);
+test('the own tracker is the one the status names, for hunters too', () => {
+  assert.equal(ownTrackerId(game('player', 1, [], { trackerId: 11 }).status), 11);
+  assert.equal(ownTrackerId(game('hunter', 1, [], { trackerId: 31 }).status), 31);
+  assert.equal(ownTrackerId(game('spectator', 1).status), null);
+  assert.equal(ownTrackerId(game('player', 1, [], { trackerId: 0 }).status), null);
+  assert.equal(ownTrackerId(null), null);
 });
 
 test('missing, invalid, or different session markers do not match a member', () => {
@@ -200,12 +233,6 @@ test('missing, invalid, or different session markers do not match a member', () 
     );
   assert.deepEqual(shown(game('supporter', 2, ['player:1'])), ['41', '51', '52', '61', '62']);
   assert.deepEqual(shown(game('player', 1)), ['11', '41', '51', '52', '61', '62']);
-  assert.equal(ownTrackerId(sessions, { gameSessionId: 3, role: 'player', number: 1 }), 11);
-  assert.equal(ownTrackerId(sessions, { gameSessionId: 9, role: 'player', number: 1 }), 51);
-  assert.equal(
-    ownTrackerId({ 61: unmarked, 62: invalid }, { gameSessionId: 3, role: 'player', number: 1 }),
-    null,
-  );
   assert.equal(inGameSession(unmarked, 3), false);
   assert.equal(inGameSession(unmarked, undefined), false);
   assert.equal(inGameSession(invalid, 3), false);

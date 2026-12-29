@@ -37,6 +37,8 @@ export const GAME_INVALIDATIONS = [
   'game-transport',
 ];
 export const SPEEDHUNT_HISTORY_INVALIDATION = 'game-speedhunt-history';
+// The member's own pings that other groups received have something new (sentPingsStore.js reads them).
+export const SENT_INVALIDATION = 'game-sent';
 export const SPEEDHUNT_PINGS = ['speedhuntStaticPing', 'speedhuntLivePing'];
 export const SPEEDHUNT_REQUESTS = [
   ...SPEEDHUNT_PINGS,
@@ -75,6 +77,15 @@ export const gameMembership = (user, game) => {
     role: status.role,
     number: positiveId(status.number),
   };
+};
+
+/**
+ * Whether it is settled if the account takes part in the game: at once for administrators, for everybody else with the
+ * first answer of /api/game-status to this account.
+ */
+export const gameMembershipKnown = (user, game) => {
+  const key = gameAccountKey(user);
+  return !key || (game?.key === key && game.membership !== 'unknown');
 };
 
 export const selectGameMembership = (state) => gameMembership(state.session?.user, state.game);
@@ -140,7 +151,9 @@ export const isGameInvalidation = (resources) =>
   Array.isArray(resources) &&
   resources.some(
     (resource) =>
-      GAME_INVALIDATIONS.includes(resource) || resource === SPEEDHUNT_HISTORY_INVALIDATION,
+      GAME_INVALIDATIONS.includes(resource) ||
+      resource === SPEEDHUNT_HISTORY_INVALIDATION ||
+      resource === SENT_INVALIDATION,
   );
 
 const parseTime = (value) => {
@@ -182,6 +195,21 @@ export const formatClock = (value, seconds = false) => {
     minute: '2-digit',
     ...(seconds ? { second: '2-digit' } : {}),
   });
+};
+
+export const formatDate = (value) =>
+  new Date(value).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+/** A time of day, with the date when it is not today's; empty without a time. */
+export const formatDayClock = (value, now = Date.now()) => {
+  const clock = formatClock(value);
+  if (!clock) return '';
+  const date = formatDate(value);
+  return date === formatDate(now) ? clock : `${date} ${clock}`;
 };
 
 /** Fills `{name}` placeholders of a translated text. */

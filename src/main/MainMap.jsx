@@ -10,7 +10,7 @@ import MapCurrentLocation from '../map/MapCurrentLocation';
 import PoiMap from '../map/main/PoiMap';
 import MapPadding from '../map/MapPadding';
 import { devicesActions } from '../store';
-import MapDefaultCamera from '../map/main/MapDefaultCamera';
+import MapDefaultCamera, { useMapMoved } from '../map/main/MapDefaultCamera';
 import MapLiveRoutes from '../map/main/MapLiveRoutes';
 import MapPositionMarkers from '../map/MapPositionMarkers';
 import MapOverlay from '../map/overlay/MapOverlay';
@@ -22,6 +22,7 @@ import useFeatures from '../common/util/useFeatures';
 import MapDrawing from '../map/draw/MapDrawing';
 import MapParticipantProximity from '../map/main/MapParticipantProximity';
 import useGameMembership from '../game/useGameMembership';
+import MapOwnSentPings, { useSentPingFocus } from '../map/main/MapOwnSentPings';
 
 const MainMap = ({ filteredPositions, selectedPosition, onEventsClick }) => {
   const theme = useTheme();
@@ -39,6 +40,9 @@ const MainMap = ({ filteredPositions, selectedPosition, onEventsClick }) => {
 
   const [activeMapTool, setActiveMapTool] = useState(null);
 
+  const openedOnPing = useSentPingFocus();
+  const movedRef = useMapMoved();
+
   const onMarkerClick = useCallback(
     (_, deviceId) => {
       dispatch(devicesActions.selectId(deviceId));
@@ -54,6 +58,7 @@ const MainMap = ({ filteredPositions, selectedPosition, onEventsClick }) => {
         <MapParticipantProximity />
         <MapAccuracy positions={filteredPositions} />
         <MapLiveRoutes deviceIds={filteredPositions.map((p) => p.deviceId)} />
+        <MapOwnSentPings disabled={Boolean(activeMapTool)} />
         <MapPositionMarkers
           positions={filteredPositions}
           onMarkerClick={onMarkerClick}
@@ -61,7 +66,9 @@ const MainMap = ({ filteredPositions, selectedPosition, onEventsClick }) => {
           showStatus
           disabled={Boolean(activeMapTool)}
         />
-        <MapDefaultCamera filteredPositions={filteredPositions} />
+        {!openedOnPing && (
+          <MapDefaultCamera filteredPositions={filteredPositions} movedRef={movedRef} />
+        )}
         {selectedPosition && <MapSelectedDevice />}
         <PoiMap />
         <MapRuler
@@ -82,7 +89,7 @@ const MainMap = ({ filteredPositions, selectedPosition, onEventsClick }) => {
         )}
       </MapView>
       <MapScale />
-      <MapCurrentLocation />
+      <MapCurrentLocation autoStart />
       <MapGeocoder />
       {desktop && (
         <MapPadding

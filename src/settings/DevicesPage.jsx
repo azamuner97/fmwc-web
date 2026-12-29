@@ -31,12 +31,14 @@ import usePersistedState from '../common/util/usePersistedState';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import AddressValue from '../common/components/AddressValue';
 import exportExcel from '../common/util/exportExcel';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const DevicesPage = () => {
   const { classes } = useSettingsStyles();
   const theme = useTheme();
   const navigate = useNavigate();
   const t = useTranslation();
+  const deviceLabel = useDeviceLabel();
 
   const groups = useSelector((state) => state.groups.items);
 
@@ -79,7 +81,7 @@ const DevicesPage = () => {
 
   const handleExport = async () => {
     const data = items.map((item) => ({
-      [t('sharedName')]: item.name,
+      [t('sharedName')]: deviceLabel(item),
       [t('deviceIdentifier')]: item.uniqueId,
       [t('groupParent')]: item.groupId ? groups[item.groupId]?.name : null,
       [t('sharedPhone')]: item.phone,
@@ -125,7 +127,7 @@ const DevicesPage = () => {
         <TableBody>
           {items.map((item) => (
             <TableRow key={item.id}>
-              <TableCell>{item.name}</TableCell>
+              <TableCell>{deviceLabel(item)}</TableCell>
               <TableCell>{item.uniqueId}</TableCell>
               <TableCell>{item.groupId ? groups[item.groupId]?.name : null}</TableCell>
               <TableCell>{item.phone}</TableCell>

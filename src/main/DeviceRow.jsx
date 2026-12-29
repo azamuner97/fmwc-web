@@ -35,6 +35,8 @@ import GeofencesValue from '../common/components/GeofencesValue';
 import DriverValue from '../common/components/DriverValue';
 import MotionBar from './components/MotionBar';
 import RoleBadge from './components/RoleBadge';
+import MarkerCard from '../common/components/MarkerCard';
+import { useDeviceCard } from '../common/util/useDeviceCards';
 import { resolveRoleMarker } from '../map/roleMarkerUtils';
 
 dayjs.extend(relativeTime);
@@ -76,6 +78,7 @@ const DeviceRow = ({ devices, index, style }) => {
   const item = devices[index];
   const position = useSelector((state) => state.session.positions[item.id]);
   const roleMarker = resolveRoleMarker(item);
+  const card = useDeviceCard(item);
 
   const devicePrimary = useAttributePreference('devicePrimary', 'name');
   const deviceSecondary = useAttributePreference('deviceSecondary', '');
@@ -107,6 +110,7 @@ const DeviceRow = ({ devices, index, style }) => {
     }
     return (
       <>
+        {card && <MarkerCard {...card} sx={{ height: 18, mr: 0.75, verticalAlign: 'middle' }} />}
         {secondaryValue && (
           <>
             {secondaryValue}
@@ -145,7 +149,7 @@ const DeviceRow = ({ devices, index, style }) => {
           }}
           slotProps={{
             primary: { noWrap: true },
-            secondary: { noWrap: true },
+            secondary: { noWrap: true, component: 'div' },
           }}
         />
         {position && (

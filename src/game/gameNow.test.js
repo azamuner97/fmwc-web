@@ -8,6 +8,7 @@ import {
   nowInfoText,
   nowRows,
   nowText,
+  ownOldLocation,
 } from './gameNow.js';
 import { gameTranslator } from './gameText.js';
 import { formatClock } from './gameView.js';
@@ -1700,4 +1701,17 @@ test('every text the rows use exists in English and German', () => {
       [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1].toLowerCase()).sort();
     assert.deepEqual(placeholders(de[key]), placeholders(en[key]), `placeholders of ${key}`);
   }
+});
+
+test('the own old location is the one of the monitoring row, stale or missing', () => {
+  const lastFixAt = iso(-5);
+  assert.deepEqual(ownOldLocation({ status: { monitoring: { location: 'stale', lastFixAt } } }), {
+    since: lastFixAt,
+  });
+  assert.deepEqual(ownOldLocation({ status: { monitoring: { location: 'missing' } } }), {
+    since: null,
+  });
+  assert.equal(ownOldLocation({ status: { monitoring: { outsideSince: iso(-1) } } }), null);
+  assert.equal(ownOldLocation({ status: {} }), null);
+  assert.equal(ownOldLocation(null), null);
 });

@@ -17,6 +17,7 @@ import {
 } from './gameView';
 import { readsTransport, validGameTransport } from './transportView';
 import { QUEUE_RETRY_MS, transportQueue } from './transportQueue';
+import { sentPings } from './sentPingsStore';
 import { gameNotificationHistoryKey } from '../main/gameNotificationHistory';
 import useGameMembership from './useGameMembership';
 
@@ -55,7 +56,8 @@ const notificationGeneration = (state) => {
  * names a member, and again on the server's game invalidations and reconnects (through requestGameSync), when the app
  * returns to the foreground, and periodically as a fallback. Accounts without membership keep asking at the same
  * interval, so a membership bound later shows up. It also opens the queue of a player's or supporter's saved taps and
- * sends it whenever there may be a connection again, on every page of the app.
+ * sends it whenever there may be a connection again, on every page of the app. The player's or supporter's own sent
+ * pings are kept for that member only (sentPingsStore.js).
  */
 const GameController = () => {
   const dispatch = useDispatch();
@@ -163,7 +165,10 @@ const GameController = () => {
     schedule();
     const interval = setInterval(() => {
       const period = socketRef.current ? CONNECTED_REFRESH_MS : DISCONNECTED_REFRESH_MS;
-      if (Date.now() - lastLoad >= period) schedule();
+      if (Date.now() - lastLoad < period) return;
+      schedule();
+      // Otherwise a new ping is announced; the store asks only while something shows the pings.
+      if (!socketRef.current && !document.hidden) sentPings.refresh();
     }, DISCONNECTED_REFRESH_MS);
     const onVisibility = () => {
       if (!document.hidden) schedule();
@@ -186,6 +191,7 @@ const GameController = () => {
   useEffect(() => {
     const member = selectGameMembership(store.getState());
     if (!key || !memberKey || !holdsJokers(member?.role)) return undefined;
+    sentPings.open(member);
     transportQueue.open(member, {
       onChange: (queue) => dispatch(gameActions.queueChanged({ key, memberKey, queue })),
       onTransport: (transport) =>
@@ -197,6 +203,7 @@ const GameController = () => {
     window.addEventListener('online', transportQueue.flush);
     window.addEventListener('storage', onStorage);
     return () => {
+      sentPings.open(null);
       transportQueue.open(null);
       clearInterval(interval);
       window.removeEventListener('online', transportQueue.flush);

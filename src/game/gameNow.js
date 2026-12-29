@@ -148,6 +148,15 @@ const monitoringView = (value) => {
   };
 };
 
+/**
+ * The member's own old or missing location ({ since }), from their monitoring row, which the Tool writes by its
+ * `Turns red after`; null while the location is fresh.
+ */
+export const ownOldLocation = (status) => {
+  const monitoring = monitoringView(status?.status?.monitoring);
+  return monitoring?.location ? { since: monitoring.lastFixAt } : null;
+};
+
 const episodeView = (value) =>
   PHASES.has(value?.phase)
     ? {

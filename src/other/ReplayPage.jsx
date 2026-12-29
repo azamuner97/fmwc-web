@@ -34,6 +34,10 @@ import BackIcon from '../common/components/BackIcon';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import MapOverlay from '../map/overlay/MapOverlay';
 import { deviceEquality } from '../common/util/deviceEquality';
+import useGameMembership from '../game/useGameMembership';
+import { withoutOwnCopies } from '../main/gameMap';
+import useSentReplay, { SentReplayChoice } from './useSentReplay';
+import MapReplayPings from './MapReplayPings';
 import {
   MAX_REPLAY_RANGE,
   REPLAY_SPEEDS,
@@ -43,8 +47,9 @@ import {
   clampReplayTime,
   clearReplayPeriod,
   getReplaySnapshot,
-  getReplayTimeRange,
+  getReplayRange,
   parseReplaySpeed,
+  replayTrackPings,
   resolveReplayDeviceIds,
   validateReplayDeviceIds,
   validateReplayRange,
@@ -168,15 +173,25 @@ const ReplayPage = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const devices = useSelector(
+  const membership = useGameMembership();
+  const allDevices = useSelector(
     (state) => state.devices.items,
     deviceEquality(['id', 'groupId', 'name']),
   );
+  const devices = useMemo(() => withoutOwnCopies(allDevices, membership), [allDevices, membership]);
   const groups = useSelector((state) => state.groups.items);
 
   const [positions, setPositions] = useState([]);
   const [tracks, setTracks] = useState(() => new Map());
   const [loadedDeviceIds, setLoadedDeviceIds] = useState([]);
+  const sent = useSentReplay();
+  const { waiting: sentWaiting, onlySent, load: loadSent } = sent;
+  const [loadedPingTracks, setLoadedPingTracks] = useState([]);
+  // Tracks of sent pings beside the devices, only for the member they were loaded for.
+  const pingTracks = useMemo(
+    () => loadedPingTracks.filter((track) => track.memberKey === sent.memberKey),
+    [loadedPingTracks, sent.memberKey],
+  );
   const [fromTime, setFromTime] = useState(0);
   const [toTime, setToTime] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -196,7 +211,11 @@ const ReplayPage = () => {
 
   const from = searchParams.get('from');
   const to = searchParams.get('to');
-  const loaded = Boolean(from && to && !loading && positions.length && tracks.size);
+  const loaded = Boolean(from && to && !loading && (positions.length || pingTracks.length));
+  const cameraPositions = useMemo(
+    () => [...positions, ...pingTracks.flatMap(replayTrackPings)],
+    [positions, pingTracks],
+  );
 
   const visiblePositions = useMemo(
     () => getReplaySnapshot(tracks, currentTime),
@@ -229,6 +248,7 @@ const ReplayPage = () => {
       currentTimeRef.current = 0;
       setPositions([]);
       setTracks(new Map());
+      setLoadedPingTracks([]);
       setLoadedDeviceIds([]);
       setCurrentTime(0);
       setPlaying(false);
@@ -300,26 +320,36 @@ const ReplayPage = () => {
 
   const onShow = useCatchCallback(
     async ({ deviceIds, groupIds, from, to }) => {
+      if (sentWaiting) {
+        return;
+      }
       const requestId = requestRef.current + 1;
       requestRef.current = requestId;
       setPlaying(false);
       setLoading(true);
       setPositions([]);
       setTracks(new Map());
+      setLoadedPingTracks([]);
       setLoadedDeviceIds([]);
       setCardDeviceId(null);
       setShowRoutePoints(false);
 
       try {
         const range = validateReplayRange(from, to);
-        const resolvedDeviceIds = validateReplayDeviceIds(
-          resolveReplayDeviceIds(devices, groups, deviceIds, groupIds),
-        );
-        const query = buildReplayQuery(resolvedDeviceIds, from, to);
-        const response = await fetchOrThrow(`/api/reports/route?${query.toString()}`, {
-          headers: { Accept: 'application/json' },
-        });
-        const result = await response.json();
+        const resolvedDeviceIds = onlySent
+          ? []
+          : validateReplayDeviceIds(resolveReplayDeviceIds(devices, groups, deviceIds, groupIds));
+        const loadRoute = async () => {
+          const query = buildReplayQuery(resolvedDeviceIds, from, to);
+          const response = await fetchOrThrow(`/api/reports/route?${query.toString()}`, {
+            headers: { Accept: 'application/json' },
+          });
+          return response.json();
+        };
+        const [result, nextPingTracks] = await Promise.all([
+          onlySent ? [] : loadRoute(),
+          loadSent(from, to),
+        ]);
         if (requestRef.current !== requestId) {
           return;
         }
@@ -331,7 +361,7 @@ const ReplayPage = () => {
           resolvedDeviceIds,
         );
         const nextPositions = [...nextTracks.values()].flat();
-        const replayRange = getReplayTimeRange(nextPositions);
+        const replayRange = getReplayRange(nextPositions, nextPingTracks, range);
         if (!replayRange) {
           throw Error(t('sharedNoData'));
         }
@@ -344,6 +374,7 @@ const ReplayPage = () => {
         setSpeed(1);
         setSpeedInput('1');
         setTracks(nextTracks);
+        setLoadedPingTracks(nextPingTracks);
         setPositions(nextPositions);
         setLoadedDeviceIds(resolvedDeviceIds);
       } catch (error) {
@@ -356,7 +387,7 @@ const ReplayPage = () => {
         }
       }
     },
-    [devices, groups, t],
+    [devices, groups, t, sentWaiting, onlySent, loadSent],
   );
 
   const seekTo = useCallback(
@@ -450,6 +481,13 @@ const ReplayPage = () => {
               showSpeedControl
             />
           )}
+          <MapReplayPings
+            tracks={pingTracks}
+            currentTime={currentTime}
+            hidden={Boolean(cardDeviceId)}
+            onSelect={() => setCardDeviceId(null)}
+            bottomOffset={playbackHeight}
+          />
           <MapPositionMarkers
             positions={visiblePositions}
             onMarkerClick={onMarkerClick}
@@ -457,7 +495,7 @@ const ReplayPage = () => {
           />
         </MapView>
         <MapScale />
-        <MapCamera positions={positions} />
+        <MapCamera positions={cameraPositions} />
         <div className={classes.sidebar}>
           <Paper elevation={3} square>
             <Toolbar>
@@ -486,7 +524,10 @@ const ReplayPage = () => {
                 deviceType="multiple"
                 loading={loading}
                 periodLimit={MAX_REPLAY_RANGE}
-              />
+                otherSelected={sent.chosen}
+              >
+                {sent.available && <SentReplayChoice />}
+              </ReportFilter>
             </Paper>
           )}
         </div>
@@ -562,17 +603,19 @@ const ReplayPage = () => {
             >
               10{secondLabel} +
             </Button>
-            <FormControlLabel
-              control={
-                <Switch
-                  size="small"
-                  checked={showRoutes}
-                  onChange={(event) => changeShowRoutes(event.target.checked)}
-                />
-              }
-              label={t('mapLiveRoutes')}
-            />
-            {showRoutes && (
+            {positions.length > 0 && (
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small"
+                    checked={showRoutes}
+                    onChange={(event) => changeShowRoutes(event.target.checked)}
+                  />
+                }
+                label={t('mapLiveRoutes')}
+              />
+            )}
+            {positions.length > 0 && showRoutes && (
               <FormControlLabel
                 control={
                   <Switch

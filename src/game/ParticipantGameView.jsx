@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
   Box,
@@ -56,6 +56,8 @@ import useGamePost from './useGamePost';
 import useGameTranslation from './useGameTranslation';
 import useNow from './useNow';
 import TimetableCard from './TimetableCard';
+import SentPingsCard from './SentPingsCard';
+import { comingPings } from './sentPings';
 import ParticipantOverviewCard from './ParticipantOverviewCard';
 import FakePlanDialog from './FakePlanDialog';
 import BreakPlanDialog from './BreakPlanDialog';
@@ -336,17 +338,16 @@ const RequestsCard = ({ requests, memberId, onCancel, busy }) => {
 };
 
 /**
- * A player's or supporter's own game: rides and visits to buildings, jokers, own timetable pings, reservations and plans
- * (fakes are planned on a map), and requests. `membership` is the member /api/game-status names.
+ * A player's or supporter's own game: rides and visits to buildings, jokers, own coming timetable pings, own sent pings,
+ * reservations and plans (fakes are planned on a map), and requests. `membership` is the member /api/game-status names.
  */
 const ParticipantGameView = ({ game, membership }) => {
   const t = useGameTranslation();
   const post = useGamePost();
   const now = useNow();
   const socket = useSelector((state) => state.session.socket);
-  // The fake picker starts at the member's own tracker, found by its role marker.
-  const devices = useSelector((state) => state.devices.items);
-  const ownDeviceId = useMemo(() => ownTrackerId(devices, membership), [devices, membership]);
+  // The fake picker starts at the member's own tracker, which their status names.
+  const ownDeviceId = ownTrackerId(game.status);
   const ownPosition = useSelector((state) => state.session.positions[ownDeviceId]);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(null);
@@ -488,8 +489,9 @@ const ParticipantGameView = ({ game, membership }) => {
         busy={busy}
       />
       <TimetableCard
-        pings={pings}
+        pings={comingPings(pings)}
         title={t('gameOwnPings')}
+        emptyText={t('gamePingsComingEmpty')}
         planned={planned}
         onPlan={
           availability.fakePing.enabled && fakeUses?.timetable.enabled && !busy
@@ -505,6 +507,7 @@ const ParticipantGameView = ({ game, membership }) => {
             : undefined
         }
       />
+      <SentPingsCard pings={pings} now={serverNow(game.offsetMs, now)} />
       <ParticipantOverviewCard status={status} ownMemberId={membership.memberId} />
       <ReservationsCard reservations={reservations} busy={busy} onCancel={cancelPlan} />
       <RequestsCard

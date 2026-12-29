@@ -24,6 +24,7 @@ const MapRoutePoints = ({ positions, onClick, showSpeedControl, showPoints = tru
   const minSpeed = positions.reduce((a, p) => Math.min(a, p.speed), Infinity);
 
   useMapLayer({
+    topmost: true,
     enabled: showPoints,
     layers: [
       {

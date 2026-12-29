@@ -31,6 +31,7 @@ import AddressValue from '../common/components/AddressValue';
 import formatEventData from './common/formatEventData';
 import { eventIconKey } from '../map/core/preloadImages';
 import { deviceEquality } from '../common/util/deviceEquality';
+import { useDeviceLabel } from '../common/util/useDeviceCards';
 
 const columnsArray = [
   ['eventTime', 'positionFixTime'],
@@ -54,6 +55,7 @@ const EventReportPage = () => {
     (state) => state.devices.items,
     deviceEquality(['id', 'name', 'uniqueId']),
   );
+  const deviceLabel = useDeviceLabel();
   const geofences = useSelector((state) => state.geofences.items);
   const maintenances = useSelector((state) => state.maintenances.items);
 
@@ -146,7 +148,7 @@ const EventReportPage = () => {
   const onExport = useCatch(async () => {
     const sheets = new Map();
     items.forEach((item) => {
-      const deviceName = devices[item.deviceId].name;
+      const deviceName = deviceLabel(devices[item.deviceId]);
       if (!sheets.has(deviceName)) {
         sheets.set(deviceName, []);
       }
@@ -180,7 +182,7 @@ const EventReportPage = () => {
     const value = item[key];
     switch (key) {
       case 'deviceId':
-        return devices[value].name;
+        return deviceLabel(devices[value]);
       case 'eventTime':
         return formatTime(value, 'seconds');
       case 'type':
@@ -322,7 +324,7 @@ const EventReportPage = () => {
                         ))) ||
                         ''}
                     </TableCell>
-                    <TableCell>{devices[item.deviceId].name}</TableCell>
+                    <TableCell>{deviceLabel(devices[item.deviceId])}</TableCell>
                     {columns.map((key) => (
                       <TableCell key={key}>{formatValue(item, key)}</TableCell>
                     ))}

@@ -5,14 +5,19 @@ import {
   REPLAY_POSITION_LIFETIME,
   REPLAY_SPEEDS,
   advanceReplayTime,
+  buildReplayPingTrack,
   buildReplayQuery,
   buildReplayTracks,
   clearReplayPeriod,
   clampReplayTime,
+  createReplayPingSnapshots,
   findPositionAtOrBefore,
+  getReplayPingSnapshot,
+  getReplayRange,
   getReplaySnapshot,
   getReplayTimeRange,
   parseReplaySpeed,
+  replayTrackPings,
   resolveReplayDeviceIds,
   validateReplayDeviceIds,
   validateReplayRange,
@@ -232,4 +237,113 @@ test('clamps seeking and advances by elapsed time and speed', () => {
   assert.equal(advanceReplayTime(1_000, 500, 2, 10_000), 2_000);
   assert.equal(advanceReplayTime(9_500, 500, 2, 10_000), 10_000);
   assert.equal(advanceReplayTime(1_000, -500, 2, 10_000), 1_000);
+});
+
+test('a sent ping stays until the next one of its group', () => {
+  const from = Date.UTC(2026, 0, 1, 10);
+  const hour = 3_600_000;
+  const ping = (hours, audiences, latitude) => ({
+    audiences,
+    sentAt: iso(from + hours * hour),
+    latitude,
+    longitude: 8,
+  });
+  const track = buildReplayPingTrack(
+    'sent',
+    [
+      ping(4, ['hunters'], 3),
+      ping(1, ['hunters', 'players'], 1),
+      ping(3, ['players'], 2),
+      ping(-1, ['hunters'], 9),
+      ping(11, ['hunters'], 9),
+    ],
+    from,
+    from + 10 * hour,
+  );
+  const at = (hours) =>
+    getReplayPingSnapshot(track, from + hours * hour).map((item) => [
+      item.latitude,
+      item.audiences.join(),
+    ]);
+
+  assert.equal(track.key, 'sent');
+  assert.deepEqual(at(0), [[9, 'hunters']], 'the last ping before the period');
+  assert.deepEqual(at(1), [[1, 'hunters,players']]);
+  assert.deepEqual(at(2.9), [[1, 'hunters,players']], 'longer than a device position stays');
+  assert.deepEqual(at(3), [
+    [1, 'hunters'],
+    [2, 'players'],
+  ]);
+  assert.deepEqual(at(10), [
+    [3, 'hunters'],
+    [2, 'players'],
+  ]);
+  // Without any device the pings in the period alone give the replay its range.
+  assert.equal(replayTrackPings(track).length, 4);
+  const period = { fromTime: from, toTime: from + 10 * hour };
+  assert.deepEqual(getReplayRange([], [track], period), {
+    fromTime: from + hour,
+    toTime: from + 4 * hour,
+  });
+});
+
+test('pings from before the period apply through a period without a ping', () => {
+  const hour = 60 * 60 * 1000;
+  const from = Date.UTC(2026, 0, 2);
+  const period = { fromTime: from, toTime: from + 10 * hour };
+  const ping = (hours, audiences) => ({ audiences, sentAt: iso(from + hours * hour) });
+  const track = buildReplayPingTrack(
+    'sent',
+    [ping(-20, ['hunters', 'players']), ping(-3, ['hunters']), ping(-5, ['hunters'])],
+    period.fromTime,
+    period.toTime,
+  );
+  const now = period.toTime + hour;
+  for (const time of [period.fromTime, period.toTime]) {
+    assert.deepEqual(
+      getReplayPingSnapshot(track, time).map((item) => [item.audiences.join(), item.sentAt]),
+      [
+        ['hunters', iso(from - 3 * hour)],
+        ['players', iso(from - 20 * hour)],
+      ],
+    );
+  }
+  assert.deepEqual(getReplayRange([], [track], period, now), period);
+  assert.deepEqual(
+    getReplayRange([], [track], period, from + hour),
+    { fromTime: from, toTime: from + hour },
+    'not into the future',
+  );
+  const positions = [{ _replayTime: from + hour }, { _replayTime: from + 2 * hour }];
+  assert.deepEqual(
+    getReplayRange(positions, [track], period, now),
+    { fromTime: from + hour, toTime: from + 2 * hour },
+    'devices alone give the range',
+  );
+  assert.equal(getReplayRange([], [], period, now), null);
+});
+
+test('48 hours of live pings are prepared quickly, and a tick without a new ping changes nothing', () => {
+  const from = Date.UTC(2026, 0, 1);
+  const step = 2000;
+  const count = MAX_REPLAY_RANGE / step;
+  const pings = Array.from({ length: count }, (_, index) => ({
+    audiences: ['hunters', 'players', 'supporters'],
+    sentAt: iso(from + index * step),
+  }));
+  const start = performance.now();
+  const track = buildReplayPingTrack('sent', pings, from, from + MAX_REPLAY_RANGE);
+  assert.equal(replayTrackPings(track).length, count);
+  // Copying the list for every ping takes many times as long.
+  assert.ok(performance.now() - start < 2000);
+
+  const at = createReplayPingSnapshots([track]);
+  const first = at(from + 10);
+  assert.equal(first.length, 1);
+  assert.equal(at(from + 1000), first);
+  const second = at(from + step);
+  assert.notEqual(second, first);
+  assert.equal(second[0].sentAt, iso(from + step));
+  assert.equal(at(from)[0].sentAt, iso(from), 'back again');
+  assert.deepEqual(createReplayPingSnapshots([])(from), []);
 });
