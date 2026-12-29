@@ -8,19 +8,23 @@ import {
 } from './store';
 import { useAsyncTask } from './reactHelper';
 import fetchOrThrow from './common/util/fetchOrThrow';
+import { loadGeofences } from './common/util/geofences';
 
 const CachingController = () => {
   const authenticated = useSelector((state) => !!state.session.user);
+  const administrator = useSelector((state) => Boolean(state.session.user?.administrator));
   const dispatch = useDispatch();
 
   useAsyncTask(
     async ({ signal }) => {
       if (authenticated) {
-        const response = await fetchOrThrow('/api/geofences', { signal });
-        dispatch(geofencesActions.refresh(await response.json()));
+        const geofences = await loadGeofences({ administrator }, { signal });
+        if (geofences) {
+          dispatch(geofencesActions.refresh(geofences));
+        }
       }
     },
-    [authenticated, dispatch],
+    [authenticated, administrator, dispatch],
   );
 
   useAsyncTask(

@@ -20,6 +20,7 @@ import {
   nativePostMessage,
 } from './common/components/NativeInterface';
 import fetchOrThrow from './common/util/fetchOrThrow';
+import { loadGeofences } from './common/util/geofences';
 import createRefreshScheduler from './common/util/refreshScheduler';
 import GameNotificationsController from './main/GameNotificationsController';
 import GameProximityController from './main/GameProximityController';
@@ -61,11 +62,8 @@ const SocketController = () => {
   const geofenceRefreshScheduler = useMemo(
     () =>
       createRefreshScheduler({
-        load: async () => {
-          const response = await fetchOrThrow('/api/geofences');
-          return response.json();
-        },
-        apply: (geofences) => dispatch(geofencesActions.refresh(geofences)),
+        load: () => loadGeofences(userRef.current),
+        apply: (geofences) => geofences && dispatch(geofencesActions.refresh(geofences)),
         fail: (error) => dispatch(errorsActions.push(error.message)),
       }),
     [dispatch],

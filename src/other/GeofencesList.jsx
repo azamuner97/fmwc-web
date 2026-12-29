@@ -1,12 +1,14 @@
 import { Fragment } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useSelector } from 'react-redux';
 import { makeStyles } from 'tss-react/mui';
 import { Divider, List, ListItemButton, ListItemText } from '@mui/material';
+import DownloadIcon from '@mui/icons-material/Download';
 
-import { geofencesActions } from '../store';
 import CollectionActions from '../settings/components/CollectionActions';
-import { useCatchCallback } from '../reactHelper';
-import fetchOrThrow from '../common/util/fetchOrThrow';
+import { useTranslation } from '../common/components/LocalizationProvider';
+import { isExportable } from '../common/util/geofences';
+import useExportGeofences from '../common/util/useExportGeofences';
+import useRefreshGeofences from '../common/util/useRefreshGeofences';
 
 const useStyles = makeStyles()(() => ({
   list: {
@@ -17,14 +19,19 @@ const useStyles = makeStyles()(() => ({
 
 const GeofencesList = ({ onGeofenceSelected }) => {
   const { classes } = useStyles();
-  const dispatch = useDispatch();
+  const t = useTranslation();
 
   const items = useSelector((state) => state.geofences.items);
 
-  const refreshGeofences = useCatchCallback(async () => {
-    const response = await fetchOrThrow('/api/geofences');
-    dispatch(geofencesActions.refresh(await response.json()));
-  }, [dispatch]);
+  const refreshGeofences = useRefreshGeofences();
+  const exportGeofences = useExportGeofences();
+
+  const exportAction = {
+    key: 'export',
+    title: t('reportExport'),
+    icon: <DownloadIcon fontSize="small" />,
+    handler: (id) => exportGeofences([id]),
+  };
 
   return (
     <List className={classes.list}>
@@ -37,6 +44,7 @@ const GeofencesList = ({ onGeofenceSelected }) => {
               editPath="/settings/geofence"
               endpoint="geofences"
               onReload={refreshGeofences}
+              customActions={isExportable(item) ? [exportAction] : undefined}
             />
           </ListItemButton>
           {index < list.length - 1 ? <Divider /> : null}

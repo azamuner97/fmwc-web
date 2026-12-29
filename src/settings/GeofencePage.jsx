@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import {
   Accordion,
   AccordionSummary,
@@ -18,6 +18,7 @@ import SettingsMenu from './components/SettingsMenu';
 import SelectField from '../common/components/SelectField';
 import { geofencesActions } from '../store';
 import useSettingsStyles from './common/useSettingsStyles';
+import { splitFieldAttributes } from '../common/util/geofences';
 
 const GeofencePage = () => {
   const { classes } = useSettingsStyles();
@@ -26,7 +27,10 @@ const GeofencePage = () => {
 
   const geofenceAttributes = useGeofenceAttributes(t);
 
-  const [item, setItem] = useState();
+  const [edited, setEdited] = useState();
+  // The boundary is not edited here: it stays the current one, also when it is changed while the page is open.
+  const area = useSelector((state) => state.geofences.items[edited?.id]?.area);
+  const item = edited && area ? { ...edited, area } : edited;
 
   const onItemSaved = (result) => {
     dispatch(geofencesActions.update([result]));
@@ -34,11 +38,13 @@ const GeofencePage = () => {
 
   const validate = () => item && item.name;
 
+  const [fieldAttributes, editableAttributes] = splitFieldAttributes(item?.attributes);
+
   return (
     <EditItemView
       endpoint="geofences"
       item={item}
-      setItem={setItem}
+      setItem={setEdited}
       validate={validate}
       onItemSaved={onItemSaved}
       menu={<SettingsMenu />}
@@ -53,7 +59,7 @@ const GeofencePage = () => {
             <AccordionDetails className={classes.details}>
               <TextField
                 value={item.name || ''}
-                onChange={(event) => setItem({ ...item, name: event.target.value })}
+                onChange={(event) => setEdited({ ...item, name: event.target.value })}
                 label={t('sharedName')}
               />
             </AccordionDetails>
@@ -65,12 +71,12 @@ const GeofencePage = () => {
             <AccordionDetails className={classes.details}>
               <TextField
                 value={item.description || ''}
-                onChange={(event) => setItem({ ...item, description: event.target.value })}
+                onChange={(event) => setEdited({ ...item, description: event.target.value })}
                 label={t('sharedDescription')}
               />
               <SelectField
                 value={item.calendarId}
-                onChange={(event) => setItem({ ...item, calendarId: Number(event.target.value) })}
+                onChange={(event) => setEdited({ ...item, calendarId: Number(event.target.value) })}
                 endpoint="/api/calendars"
                 label={t('sharedCalendar')}
               />
@@ -79,7 +85,7 @@ const GeofencePage = () => {
                   <Checkbox
                     checked={item.attributes.hide}
                     onChange={(e) =>
-                      setItem({
+                      setEdited({
                         ...item,
                         attributes: { ...item.attributes, hide: e.target.checked },
                       })
@@ -91,8 +97,10 @@ const GeofencePage = () => {
             </AccordionDetails>
           </Accordion>
           <EditAttributesAccordion
-            attributes={item.attributes}
-            setAttributes={(attributes) => setItem({ ...item, attributes })}
+            attributes={editableAttributes}
+            setAttributes={(attributes) =>
+              setEdited({ ...item, attributes: { ...attributes, ...fieldAttributes } })
+            }
             definitions={geofenceAttributes}
           />
         </>

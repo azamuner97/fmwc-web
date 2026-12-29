@@ -3,7 +3,7 @@
 // carry text keys and values; nowText renders them. Players and supporters see only what the server projected for
 // them, which never names a speedhunt's target.
 
-import { capitalized, groupPlural, liveShareReason, nameWithGroup } from './gameText.js';
+import { capitalized, groupPlural, listText, liveShareReason, nameWithGroup } from './gameText.js';
 import {
   SPEEDHUNT_REQUESTS,
   breakView,
@@ -264,6 +264,15 @@ const transportRow = ({ open }) => {
 };
 
 const positiveCount = (value) => (Number.isSafeInteger(value) && value > 0 ? value : 0);
+
+// The announced playing field that applies to the member (nextField), while its activation is still to come.
+const nextFieldPart = (status, offsetMs, now) => {
+  const activeAt = validTime(status.nextField?.activeAt);
+  const left = activeAt ? remainingMs(activeAt, offsetMs, now) : 0;
+  return left
+    ? part('gameNowNextField', { time: clock(activeAt), left: formatCountdown(left) })
+    : null;
+};
 
 /** P1–P12, the own rides and penalties, and the P11 info line. */
 const participantRows = ({
@@ -611,6 +620,7 @@ const participantRows = ({
       )
       .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
     const parts = [
+      nextFieldPart(status, offsetMs, now),
       nextPing
         ? part('gameNowNextPing', {
             time: clock(nextPing.scheduledAt),
@@ -917,6 +927,7 @@ const sessionRows = ({
             count: pool.available,
           })
         : null,
+      nextFieldPart(status, offsetMs, now),
       next
         ? part('gameNowNextSlot', {
             time: clock(next.scheduledAt),
@@ -996,11 +1007,6 @@ export const nowRows = ({
     info: result.info,
   };
 };
-
-const listText = (t, items) =>
-  items.length > 1
-    ? t('gameNowListAnd', { items: items.slice(0, -1).join(', '), last: items.at(-1) })
-    : (items[0] ?? '');
 
 const valueText = (t, value) => {
   if (value === null || value === undefined) return '';

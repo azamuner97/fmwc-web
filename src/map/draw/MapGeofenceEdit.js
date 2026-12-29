@@ -1,18 +1,19 @@
 import '@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css';
 import * as maplibregl from 'maplibre-gl';
 import MapboxDraw from '@mapbox/mapbox-gl-draw';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '@mui/material/styles';
 import { map } from '../core/MapView';
 import { findFonts, geofenceToFeature, geometryToArea } from '../core/mapUtil';
-import { errorsActions, geofencesActions } from '../../store';
-import { useCatchCallback } from '../../reactHelper';
+import { errorsActions } from '../../store';
 import drawTheme from './theme';
 import { useTranslation } from '../../common/components/LocalizationProvider';
 import fetchOrThrow from '../../common/util/fetchOrThrow';
+import { freeName } from '../../common/util/geofences';
+import useRefreshGeofences from '../../common/util/useRefreshGeofences';
 
 MapboxDraw.constants.classes.CONTROL_BASE = 'maplibregl-ctrl';
 MapboxDraw.constants.classes.CONTROL_PREFIX = 'maplibregl-ctrl-';
@@ -57,10 +58,8 @@ const MapGeofenceEdit = ({ selectedGeofenceId }) => {
 
   const geofences = useSelector((state) => state.geofences.items);
 
-  const refreshGeofences = useCatchCallback(async () => {
-    const response = await fetchOrThrow('/api/geofences');
-    dispatch(geofencesActions.refresh(await response.json()));
-  }, [dispatch]);
+  const refreshGeofences = useRefreshGeofences();
+  const drawnRef = useRef({});
 
   useEffect(() => {
     refreshGeofences();
@@ -72,7 +71,12 @@ const MapGeofenceEdit = ({ selectedGeofenceId }) => {
   useEffect(() => {
     const listener = async (event) => {
       const feature = event.features[0];
-      const newItem = { name: t('sharedGeofence'), area: geometryToArea(feature.geometry) };
+      // Off the map until it is used.
+      const newItem = {
+        name: freeName(t('sharedGeofence'), Object.values(geofences)),
+        area: geometryToArea(feature.geometry),
+        attributes: { hide: true },
+      };
       draw.delete(feature.id);
       try {
         const response = await fetchOrThrow('/api/geofences', {
@@ -89,7 +93,7 @@ const MapGeofenceEdit = ({ selectedGeofenceId }) => {
 
     map.on('draw.create', listener);
     return () => map.off('draw.create', listener);
-  }, [dispatch, navigate, draw, t]);
+  }, [dispatch, geofences, navigate, draw, t]);
 
   useEffect(() => {
     const listener = async (event) => {
@@ -98,13 +102,14 @@ const MapGeofenceEdit = ({ selectedGeofenceId }) => {
         await fetchOrThrow(`/api/geofences/${feature.id}`, { method: 'DELETE' });
         refreshGeofences();
       } catch (error) {
+        draw.add(feature);
         dispatch(errorsActions.push(error.message));
       }
     };
 
     map.on('draw.delete', listener);
     return () => map.off('draw.delete', listener);
-  }, [dispatch, refreshGeofences]);
+  }, [dispatch, refreshGeofences, draw]);
 
   useEffect(() => {
     const listener = async (event) => {
@@ -120,6 +125,8 @@ const MapGeofenceEdit = ({ selectedGeofenceId }) => {
           });
           refreshGeofences();
         } catch (error) {
+          // Refused, for example while a Tool controls the game: back to where it is.
+          draw.add(geofenceToFeature(theme, item));
           dispatch(errorsActions.push(error.message));
         }
       }
@@ -127,13 +134,23 @@ const MapGeofenceEdit = ({ selectedGeofenceId }) => {
 
     map.on('draw.update', listener);
     return () => map.off('draw.update', listener);
-  }, [dispatch, geofences, refreshGeofences]);
+  }, [dispatch, geofences, refreshGeofences, draw, theme]);
 
   useEffect(() => {
-    draw.deleteAll();
+    // The list can be loaded again at any time: what is being drawn or moved stays as it is.
+    const drawn = drawnRef.current;
+    const selected = draw.getSelectedIds();
+    draw.delete(
+      Object.keys(drawn)
+        .map(Number)
+        .filter((id) => !geofences[id]),
+    );
     Object.values(geofences).forEach((geofence) => {
-      draw.add(geofenceToFeature(theme, geofence));
+      if (!selected.includes(geofence.id) || drawn[geofence.id]?.area !== geofence.area) {
+        draw.add(geofenceToFeature(theme, geofence));
+      }
     });
+    drawnRef.current = geofences;
   }, [geofences, draw, theme]);
 
   useEffect(() => {

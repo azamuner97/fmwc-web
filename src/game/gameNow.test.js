@@ -977,6 +977,45 @@ test('passed deadlines show as due until the next status read replaces the row',
   );
 });
 
+test('the announced playing field leads the info line with a countdown while the game runs', () => {
+  const nextField = { name: 'Zone 2', activeAt: iso(42) };
+  const english = `playing field changes at ${clock(42)} (42:00)`;
+  const germanT = gameTranslator((key) => de[key] ?? key);
+
+  const result = player(playerStatus({ nextField }));
+  assert.equal(nowInfoText(t, result.info), `Next: ${english}`);
+  assert.equal(
+    nowInfoText(germanT, result.info),
+    `Als Nächstes: neues Spielfeld um ${clock(42)} (42:00)`,
+  );
+
+  // With the member's next ping it is one line.
+  const timetable = [{ entryId: 1, scheduledAt: iso(45), memberId: 40, state: 'scheduled' }];
+  const both = player(playerStatus({ nextField }), { timetable });
+  assert.equal(
+    nowInfoText(t, both.info),
+    `Next: ${english} · your Silenthunt-Ping ${clock(45)} (45:00)`,
+  );
+
+  // Hunters have it in their summary line; the server's clock drives the countdown.
+  const hunters = nowRows({
+    role: 'hunter',
+    memberId: 50,
+    status: { participants: [], nextField },
+    running: true,
+    offsetMs: 60000,
+    now: NOW,
+  });
+  assert.equal(nowInfoText(t, hunters.info), `playing field changes at ${clock(42)} (41:00)`);
+
+  // Nothing while the game is stopped, once the time is reached, or without a valid time.
+  assert.equal(player(playerStatus({ nextField }), { running: false }).info, null);
+  assert.equal(player(playerStatus({ nextField }), { now: NOW + 42 * 60000 }).info, null);
+  for (const invalid of [null, {}, { name: 'Zone 2' }, { name: 'Zone 2', activeAt: 'soon' }]) {
+    assert.equal(player(playerStatus({ nextField: invalid })).info, null);
+  }
+});
+
 test('missing or invalid fields are ignored', () => {
   assert.deepEqual(player(null), { caught: false, rows: [], visible: [], hidden: 0, info: null });
   assert.deepEqual(nowRows(), { caught: false, rows: [], visible: [], hidden: 0, info: null });

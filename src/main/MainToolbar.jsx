@@ -182,6 +182,8 @@ const MainToolbar = ({
               multiple
             >
               {Object.values(geofences)
+                // Geofences that are off the map are not offered; a chosen one can still be unticked.
+                .filter((g) => !g.attributes.hide || filter.geofences.includes(g.id))
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((geofence) => (
                   <MenuItem key={geofence.id} value={geofence.id}>

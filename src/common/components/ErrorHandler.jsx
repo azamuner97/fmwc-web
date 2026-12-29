@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { usePrevious } from '../../reactHelper';
 import { errorsActions } from '../../store';
+import errorText from '../util/errorText';
 import { useTranslation } from './LocalizationProvider';
 
 const ErrorHandler = () => {
@@ -24,9 +25,6 @@ const ErrorHandler = () => {
 
   const message = error || cachedError;
   const multiline = message?.includes('\n');
-  const displayMessage = multiline
-    ? message.split('\n')[0].replace(/^(?:(?:[\w$]+\.)*[\w$]+(?:Exception|Error)?:\s*)+/i, '')
-    : message;
 
   const [expanded, setExpanded] = useState(false);
 
@@ -39,7 +37,7 @@ const ErrorHandler = () => {
           severity="error"
           variant="filled"
         >
-          {displayMessage}
+          {errorText(message)}
           {multiline && (
             <>
               {' | '}

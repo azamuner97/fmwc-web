@@ -61,6 +61,12 @@ export const groupPlural = (t, role) => {
   return t.groups?.[role] ?? (word ? t(word[2]) : '');
 };
 
+/** "A", "A and B", "A, B and C". */
+export const listText = (t, items) =>
+  items.length > 1
+    ? t('gameNowListAnd', { items: items.slice(0, -1).join(', '), last: items.at(-1) })
+    : (items[0] ?? '');
+
 /** "Anarchist:in 2": the group name (else the role) and the member's number. */
 export const memberLabel = (t, role, number) =>
   Number.isSafeInteger(number) && number > 0
