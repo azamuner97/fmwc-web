@@ -14,6 +14,9 @@ const { reducer, actions } = createSlice({
         state.errors.shift();
       }
     },
+    clear(state) {
+      state.errors = [];
+    },
   },
 });
 

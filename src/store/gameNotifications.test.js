@@ -54,7 +54,6 @@ const setup = () => {
       ),
   });
   store.dispatch(sessionActions.updateUser(user));
-  store.dispatch(gameActions.reset('5'));
   store.dispatch(refreshStatus());
   store.dispatch(actions.activate({ key: 'scope', generation }));
   const add = (items) =>
@@ -103,7 +102,7 @@ test('a lost membership or another session clears active state and rejects late 
   for (const change of [
     gameActions.noMembership({ key: '5' }),
     refreshStatus({ gameSessionId: 4 }),
-    gameActions.reset('6'),
+    sessionActions.updateUser({ id: 6, attributes: {} }),
   ]) {
     const { store, add } = setup();
     add([item()]);

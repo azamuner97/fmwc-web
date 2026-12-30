@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
 import { Snackbar } from '@mui/material';
 import {
   devicesActions,
@@ -19,6 +18,7 @@ import {
   handleNativeNotificationListeners,
   nativePostMessage,
 } from './common/components/NativeInterface';
+import apiFetch from './common/util/apiFetch';
 import fetchOrThrow from './common/util/fetchOrThrow';
 import { loadGeofences } from './common/util/geofences';
 import createRefreshScheduler from './common/util/refreshScheduler';
@@ -27,7 +27,8 @@ import GameProximityController from './main/GameProximityController';
 import { requestProximitySync } from './main/gameProximity';
 import { requestGameNotificationSync } from './main/gameNotificationSync';
 import GameController from './game/GameController';
-import { isGameInvalidation, requestGameSync } from './game/gameView';
+import { gameMemberKey, isGameInvalidation, requestGameSync } from './game/gameView';
+import useGameMembership from './game/useGameMembership';
 
 const logoutCode = 4000;
 
@@ -46,7 +47,6 @@ const playAlarm = () => {
 
 const SocketController = () => {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
 
   const user = useSelector((state) => state.session.user);
   const authenticated = Boolean(user);
@@ -55,6 +55,8 @@ const SocketController = () => {
   userRef.current = user;
   const includeLogsRef = useRef(includeLogs);
   includeLogsRef.current = includeLogs;
+
+  const memberKey = gameMemberKey(useGameMembership());
 
   const socketRef = useRef();
   const reconnectTimeoutRef = useRef();
@@ -167,25 +169,19 @@ const SocketController = () => {
       dispatch(sessionActions.updateSocket(false));
       if (event.code === logoutCode) return;
       try {
-        const devicesResponse = await fetch('/api/devices');
+        const devicesResponse = await apiFetch('/api/devices');
         if (!isCurrent()) return;
         if (devicesResponse.ok) {
           const devices = await devicesResponse.json();
           if (!isCurrent()) return;
           dispatch(devicesActions.update(devices));
         }
-        const positionsResponse = await fetch('/api/positions');
+        const positionsResponse = await apiFetch('/api/positions');
         if (!isCurrent()) return;
         if (positionsResponse.ok) {
           const positions = await positionsResponse.json();
           if (!isCurrent()) return;
           dispatch(sessionActions.updatePositions(positions));
-        }
-        if (devicesResponse.status === 401 || positionsResponse.status === 401) {
-          clearReconnectTimeout();
-          dispatch(sessionActions.updateUser(null));
-          navigate('/login');
-          return;
         }
       } catch {
         // ignore errors
@@ -248,7 +244,6 @@ const SocketController = () => {
     dispatch,
     drawingRefreshScheduler,
     geofenceRefreshScheduler,
-    navigate,
     userRefreshScheduler,
   ]);
 
@@ -298,12 +293,18 @@ const SocketController = () => {
     userRefreshScheduler,
   ]);
 
+  // Drawings belong to the open session.
+  useEffect(() => {
+    if (memberKey) drawingRefreshScheduler.schedule();
+    else dispatch(drawingsActions.refresh([]));
+  }, [dispatch, drawingRefreshScheduler, memberKey]);
+
   const handleNativeNotification = useCatchCallback(
     async (message) => {
       const accountId = userRef.current?.id;
       const eventId = message?.data?.eventId;
       if (accountId && eventId) {
-        const response = await fetch(`/api/events/${eventId}`);
+        const response = await apiFetch(`/api/events/${eventId}`);
         if (response.ok) {
           const event = await response.json();
           if (userRef.current?.id !== accountId) return;

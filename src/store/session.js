@@ -48,6 +48,11 @@ const { reducer, actions } = createSlice({
         state.liveFilterMap = false;
       }
     },
+    // The groups and geofences of a filter belong to the game that has ended.
+    resetLiveFilter(state) {
+      state.liveFilter = defaultLiveFilter();
+      state.liveFilterMap = false;
+    },
     updateLiveFilter(state, action) {
       state.liveFilter = action.payload;
     },

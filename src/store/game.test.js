@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gameActions, gameReducer } from './game.js';
+import { sessionActions } from './session.js';
 import { gameMemberKey } from '../game/gameView.js';
 
 // A computed status of /api/game-status (data model 2); it names the caller's membership.
@@ -18,9 +19,10 @@ const status = (changes = {}) => ({
   ...changes,
 });
 const memberKey = gameMemberKey(status());
+const signedIn = (id) => sessionActions.updateUser({ id, attributes: {} });
 
-test('answers for another account are ignored and a reset clears everything', () => {
-  let state = gameReducer(undefined, gameActions.reset('5'));
+test('answers for another account are ignored and another account clears everything', () => {
+  let state = gameReducer(undefined, signedIn(5));
   const statusPayload = { status: status(), offsetMs: 30, refreshedAt: 5 };
   const payload = {
     memberKey,
@@ -47,7 +49,7 @@ test('answers for another account are ignored and a reset clears everything', ()
   assert.equal(state.loaded, true, 'the last answer stays shown after a failed refresh');
   state = gameReducer(state, gameActions.refresh({ key: '5', ...payload }));
   assert.equal(state.error, null);
-  state = gameReducer(state, gameActions.reset('6'));
+  state = gameReducer(state, signedIn(6));
   assert.deepEqual(
     [state.key, state.membership, state.loaded, state.status, state.requests, state.jokers],
     ['6', 'unknown', false, null, [], null],
@@ -57,7 +59,7 @@ test('answers for another account are ignored and a reset clears everything', ()
 test('status and details recover independently', () => {
   const key = '7';
   const hunter = status({ role: 'hunter', status: { participants: [] } });
-  let state = gameReducer(undefined, gameActions.reset(key));
+  let state = gameReducer(undefined, signedIn(7));
   state = gameReducer(
     state,
     gameActions.refreshStatus({ key, status: hunter, offsetMs: 10, refreshedAt: 5 }),
@@ -79,7 +81,7 @@ test('status and details recover independently', () => {
 });
 
 test('an unchanged hash keeps the stored status; a changed one replaces it', () => {
-  let state = gameReducer(undefined, gameActions.reset('5'));
+  let state = gameReducer(undefined, signedIn(5));
   const first = status();
   state = gameReducer(
     state,
@@ -102,7 +104,7 @@ test('an unchanged hash keeps the stored status; a changed one replaces it', () 
 });
 
 test('another member clears the details, even with an equal hash', () => {
-  let state = gameReducer(undefined, gameActions.reset('5'));
+  let state = gameReducer(undefined, signedIn(5));
   state = gameReducer(
     state,
     gameActions.refreshStatus({ key: '5', status: status(), offsetMs: 0, refreshedAt: 1 }),
@@ -124,7 +126,7 @@ test('another member clears the details, even with an equal hash', () => {
 });
 
 test('an account without membership has no status or details', () => {
-  let state = gameReducer(undefined, gameActions.reset('5'));
+  let state = gameReducer(undefined, signedIn(5));
   state = gameReducer(
     state,
     gameActions.refreshStatus({ key: '5', status: status(), offsetMs: 0, refreshedAt: 1 }),
@@ -151,7 +153,7 @@ test('rides come with the details, and the answer to an own tap shows at once', 
     ...changes,
   });
   const details = { key: '5', memberKey, requests: [], jokers: null, timetable: [] };
-  let state = gameReducer(undefined, gameActions.reset('5'));
+  let state = gameReducer(undefined, signedIn(5));
   const first = transport('2026-12-24T14:00:00Z');
   state = gameReducer(
     state,
@@ -204,7 +206,7 @@ test('rides come with the details, and the answer to an own tap shows at once', 
 
 test('the queue of saved taps belongs to the member and goes with them', () => {
   const queue = { version: 1, memberId: 40, items: [], notices: [] };
-  let state = gameReducer(undefined, gameActions.reset('5'));
+  let state = gameReducer(undefined, signedIn(5));
   state = gameReducer(state, gameActions.queueChanged({ key: '5', memberKey, queue }));
   assert.equal(state.transportQueue, null, 'it waits for the status that names the member');
   state = gameReducer(

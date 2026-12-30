@@ -9,10 +9,14 @@ import {
 import { useAsyncTask } from './reactHelper';
 import fetchOrThrow from './common/util/fetchOrThrow';
 import { loadGeofences } from './common/util/geofences';
+import { gameMemberKey } from './game/gameView';
+import useGameMembership from './game/useGameMembership';
 
 const CachingController = () => {
   const authenticated = useSelector((state) => !!state.session.user);
   const administrator = useSelector((state) => Boolean(state.session.user?.administrator));
+  // A game that opens or closes, and another role, change which groups and geofences the account may see.
+  const memberKey = gameMemberKey(useGameMembership());
   const dispatch = useDispatch();
 
   useAsyncTask(
@@ -24,7 +28,8 @@ const CachingController = () => {
         }
       }
     },
-    [authenticated, administrator, dispatch],
+    // eslint-disable-next-line @eslint-react/exhaustive-deps
+    [authenticated, administrator, memberKey, dispatch],
   );
 
   useAsyncTask(
@@ -34,7 +39,8 @@ const CachingController = () => {
         dispatch(groupsActions.refresh(await response.json()));
       }
     },
-    [authenticated, dispatch],
+    // eslint-disable-next-line @eslint-react/exhaustive-deps
+    [authenticated, memberKey, dispatch],
   );
 
   useAsyncTask(

@@ -54,7 +54,7 @@ import {
   canDeleteDrawing,
   canEditDrawing,
   canEditDrawings,
-  withGameRole,
+  withGameDrawings,
   createArrowheadSdfImage,
   DEFAULT_DRAWING_TEXT_SIZE,
   DRAWING_TEXT_SIZES,
@@ -71,7 +71,7 @@ import {
   nextDrawingDeleteMode,
   staticDrawingFilter,
 } from './drawingUtils';
-import useGameMembership from '../../game/useGameMembership';
+import { selectGameDrawings } from '../../game/gameView';
 
 const drawingModes = {
   line: 'linestring',
@@ -459,9 +459,11 @@ const MapDrawing = ({ active, onActiveChange }) => {
   const t = useTranslation();
   const dispatch = useDispatch();
   const sessionUser = useSelector((state) => state.session.user);
-  // The game role comes from the membership of /api/game-status; the server decides each drawing's sharing.
-  const gameRole = useGameMembership()?.role ?? null;
-  const user = useMemo(() => withGameRole(sessionUser, gameRole), [sessionUser, gameRole]);
+  const gameDrawings = useSelector(selectGameDrawings);
+  const user = useMemo(
+    () => withGameDrawings(sessionUser, gameDrawings),
+    [sessionUser, gameDrawings],
+  );
   const drawingItems = useSelector((state) => state.drawings.items);
   const drawings = useMemo(() => Object.values(drawingItems), [drawingItems]);
   const editable = canEditDrawings(user);

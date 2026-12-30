@@ -1,3 +1,4 @@
+import apiFetch from '../common/util/apiFetch';
 import { useLocalization } from '../common/components/LocalizationProvider';
 import { refusalText } from './gameText';
 
@@ -5,7 +6,7 @@ import { refusalText } from './gameText';
 const useGamePost = () => {
   const { language } = useLocalization();
   return async (url, body = {}) => {
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

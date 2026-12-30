@@ -1,5 +1,7 @@
+import apiFetch from './apiFetch.js';
+
 export default async (input, init) => {
-  const response = await fetch(input, init);
+  const response = await apiFetch(input, init);
   if (!response.ok) {
     throw new Error(await response.text());
   }

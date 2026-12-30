@@ -8,6 +8,7 @@ import ErrorHandler from './common/components/ErrorHandler';
 import Navigation from './Navigation';
 import preloadImages from './map/core/preloadImages';
 import NativeInterface from './common/components/NativeInterface';
+import UpdateController from './UpdateController';
 import ServerProvider from './ServerProvider';
 import ErrorBoundary from './ErrorBoundary';
 import AppThemeProvider from './AppThemeProvider';
@@ -26,6 +27,7 @@ root.render(
               <BrowserRouter>
                 <Navigation />
               </BrowserRouter>
+              <UpdateController />
               <ErrorHandler />
               <NativeInterface />
             </ServerProvider>

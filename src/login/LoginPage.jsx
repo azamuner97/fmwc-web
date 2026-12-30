@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   useMediaQuery,
-  Select,
-  MenuItem,
-  FormControl,
   Button,
   TextField,
-  Link,
   Snackbar,
   IconButton,
   Tooltip,
 } from '@mui/material';
-import CountryFlag from 'react-country-flag';
 import { makeStyles } from 'tss-react/mui';
 import CloseIcon from '@mui/icons-material/Close';
 import VpnLockIcon from '@mui/icons-material/VpnLock';
@@ -20,8 +16,10 @@ import { useTheme } from '@mui/material/styles';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { sessionActions } from '../store';
-import { useLocalization, useTranslation } from '../common/components/LocalizationProvider';
+import { useTranslation } from '../common/components/LocalizationProvider';
 import LoginLayout from './LoginLayout';
+import LanguageSelect from './LanguageSelect';
+import useGameTranslation from '../game/useGameTranslation';
 import usePersistedState from '../common/util/usePersistedState';
 import {
   generateLoginToken,
@@ -48,19 +46,6 @@ const useStyles = makeStyles()((theme) => ({
     flexDirection: 'column',
     gap: theme.spacing(2),
   },
-  extraContainer: {
-    display: 'flex',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: theme.spacing(4),
-    marginTop: theme.spacing(2),
-  },
-  link: {
-    cursor: 'pointer',
-  },
-  flag: {
-    marginRight: theme.spacing(1),
-  },
 }));
 
 const LoginPage = () => {
@@ -69,15 +54,11 @@ const LoginPage = () => {
   const navigate = useNavigate();
   const theme = useTheme();
   const t = useTranslation();
+  const gameT = useGameTranslation();
 
-  const { languages, language, setLocalLanguage } = useLocalization();
-  const languageList = Object.entries(languages).map((values) => ({
-    code: values[0],
-    country: values[1].country,
-    name: values[1].name,
-  }));
-
-  const [failed, setFailed] = useState(false);
+  // Why signing in failed: 'gameLoginFailed', 'gameServerUnreachable' or null.
+  const [failure, setFailure] = useState(null);
+  const failed = failure === 'gameLoginFailed';
 
   const [email, setEmail] = usePersistedState('loginEmail', '');
   const [password, setPassword] = useState('');
@@ -85,13 +66,7 @@ const LoginPage = () => {
   const [showServerTooltip, setShowServerTooltip] = useState(false);
   const [showQr, setShowQr] = useState(false);
 
-  const registrationEnabled = useSelector((state) => state.session.server.registration);
-  const languageEnabled = useSelector((state) => {
-    const attributes = state.session.server.attributes;
-    return !attributes.language && !attributes['ui.disableLoginLanguage'];
-  });
   const changeEnabled = useSelector((state) => !state.session.server.attributes.disableChange);
-  const emailEnabled = useSelector((state) => state.session.server.emailEnabled);
   const openIdEnabled = useSelector((state) => state.session.server.openIdEnabled);
   const openIdForced = useSelector(
     (state) => state.session.server.openIdEnabled && state.session.server.openIdForce,
@@ -101,9 +76,16 @@ const LoginPage = () => {
   const [announcementShown, setAnnouncementShown] = useState(false);
   const announcement = useSelector((state) => state.session.server.announcement);
 
+  const enter = (user) => {
+    dispatch(sessionActions.updateUser(user));
+    const target = window.sessionStorage.getItem('postLogin') || '/';
+    window.sessionStorage.removeItem('postLogin');
+    navigate(target, { replace: true });
+  };
+
   const handlePasswordLogin = async (event) => {
     event.preventDefault();
-    setFailed(false);
+    setFailure(null);
     try {
       const query = `email=${encodeURIComponent(email)}&password=${encodeURIComponent(password)}`;
       const response = await fetch('/api/session', {
@@ -113,27 +95,24 @@ const LoginPage = () => {
       if (response.ok) {
         const user = await response.json();
         generateLoginToken();
-        dispatch(sessionActions.updateUser(user));
-        const target = window.sessionStorage.getItem('postLogin') || '/';
-        window.sessionStorage.removeItem('postLogin');
-        navigate(target, { replace: true });
+        enter(user);
       } else if (response.status === 401 && response.headers.get('WWW-Authenticate') === 'TOTP') {
         setCodeEnabled(true);
+      } else if (response.status < 500) {
+        setFailure('gameLoginFailed');
+        setPassword('');
       } else {
-        throw Error(await response.text());
+        setFailure('gameServerUnreachable');
       }
     } catch {
-      setFailed(true);
-      setPassword('');
+      setFailure('gameServerUnreachable');
     }
   };
 
   const handleTokenLogin = useCatch(async (token) => {
     const response = await fetch(`/api/session?token=${encodeURIComponent(token)}`);
     if (response.ok) {
-      const user = await response.json();
-      dispatch(sessionActions.updateUser(user));
-      navigate('/');
+      enter(await response.json());
     } else if (response.status === 401) {
       nativePostMessage('logout');
     }
@@ -180,20 +159,7 @@ const LoginPage = () => {
             <QrCode2Icon />
           </IconButton>
         )}
-        {languageEnabled && (
-          <FormControl>
-            <Select value={language} onChange={(e) => setLocalLanguage(e.target.value)}>
-              {languageList.map((it) => (
-                <MenuItem key={it.code} value={it.code}>
-                  <span className={classes.flag}>
-                    <CountryFlag countryCode={it.country} svg />
-                  </span>
-                  {it.name}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        )}
+        <LanguageSelect />
       </div>
       <div className={classes.container}>
         {useMediaQuery(theme.breakpoints.down('lg')) && (
@@ -204,13 +170,13 @@ const LoginPage = () => {
             <TextField
               required
               error={failed}
-              label={t('userEmail')}
-              name="email"
+              label={t('sharedName')}
+              name="username"
               value={email}
-              autoComplete="email"
+              autoComplete="username"
               autoFocus={!email}
               onChange={(e) => setEmail(e.target.value)}
-              helperText={failed && 'Invalid username or password'}
+              helperText={failed && gameT(failure)}
             />
             <PasswordField
               required
@@ -233,6 +199,9 @@ const LoginPage = () => {
                 onChange={(e) => setCode(e.target.value)}
               />
             )}
+            {failure === 'gameServerUnreachable' && (
+              <Alert severity="error">{gameT(failure)}</Alert>
+            )}
             <Button
               onClick={handlePasswordLogin}
               type="submit"
@@ -248,30 +217,6 @@ const LoginPage = () => {
           <Button onClick={() => handleOpenIdLogin()} variant="contained" color="secondary">
             {t('loginOpenId')}
           </Button>
-        )}
-        {!openIdForced && (
-          <div className={classes.extraContainer}>
-            {registrationEnabled && (
-              <Link
-                onClick={() => navigate('/register')}
-                className={classes.link}
-                underline="none"
-                variant="caption"
-              >
-                {t('loginRegister')}
-              </Link>
-            )}
-            {emailEnabled && (
-              <Link
-                onClick={() => navigate('/reset-password')}
-                className={classes.link}
-                underline="none"
-                variant="caption"
-              >
-                {t('loginReset')}
-              </Link>
-            )}
-          </div>
         )}
       </div>
       <QrCodeDialog open={showQr} onClose={() => setShowQr(false)} />

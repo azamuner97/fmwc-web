@@ -58,11 +58,7 @@ const GamePage = () => {
       </AppBar>
       <div className={classes.content}>
         <div className={classes.column}>
-          {game.membership === 'none' ? (
-            <Alert severity="info">{t('gameNoMembership')}</Alert>
-          ) : (
-            <GameNowPanel game={game} socket={socket} membership={membership} />
-          )}
+          <GameNowPanel game={game} socket={socket} membership={membership} />
           {role && gameSessionId && (
             <SpeedhuntHistoryCard
               key={JSON.stringify([membership.userId, gameSessionId, membership.memberId])}

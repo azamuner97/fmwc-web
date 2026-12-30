@@ -3,6 +3,7 @@ import { useDispatch, useSelector, useStore } from 'react-redux';
 import { IconButton, Snackbar } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import { gameNotificationsActions } from '../store';
+import apiFetch from '../common/util/apiFetch';
 import { gameNotificationCache } from './gameNotificationCache';
 import { gameNotificationAccountKey } from './gameNotificationHistory';
 import { serverText } from '../game/gameText';
@@ -63,9 +64,12 @@ const GameNotificationsController = ({ playAlarm }) => {
       present: (key, alerts) => setQueue((current) => replaceGameAlertQueue(current, key, alerts)),
       cache: gameNotificationCache,
       fetchPage: async (parameters, signal) => {
-        const response = await fetch(`/api/game-notifications?${new URLSearchParams(parameters)}`, {
-          signal,
-        });
+        const response = await apiFetch(
+          `/api/game-notifications?${new URLSearchParams(parameters)}`,
+          {
+            signal,
+          },
+        );
         if (!response.ok) {
           const error = new Error(`${t('gameNotificationsLoadFailed')} (${response.status})`);
           error.status = response.status;

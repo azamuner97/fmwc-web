@@ -13,7 +13,7 @@ import {
 } from './drawingEditor.js';
 import { drawingFeatureId } from './drawingUtils.js';
 
-const user = { id: 2, disableDrawings: false, attributes: {}, gameRole: 'hunter' };
+const user = { id: 2, attributes: {}, drawings: { edit: true, shared: true } };
 const arrow = {
   id: 42,
   ownerId: 1,
@@ -168,7 +168,7 @@ test('revocation and deletion immediately remove selected teammate features', ()
 test('tools-disabled and other-user snapshots fail closed', () => {
   const { draw, sync } = editor();
   sync([arrow], user);
-  sync([arrow], { ...user, disableDrawings: true });
+  sync([arrow], { ...user, drawings: { edit: false, shared: true } });
   assert.equal(draw.hasFeature(drawingFeatureId(42)), false);
   sync([{ ...arrow, canEdit: false }], user);
   assert.equal(draw.hasFeature(drawingFeatureId(42)), false);

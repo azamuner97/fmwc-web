@@ -5,6 +5,7 @@ import {
   Paper,
   BottomNavigation,
   BottomNavigationAction,
+  ListSubheader,
   Menu,
   MenuItem,
   Typography,
@@ -15,16 +16,14 @@ import DescriptionIcon from '@mui/icons-material/Description';
 import SettingsIcon from '@mui/icons-material/Settings';
 import MapIcon from '@mui/icons-material/Map';
 import PersonIcon from '@mui/icons-material/Person';
-import ExitToAppIcon from '@mui/icons-material/ExitToApp';
 import SportsEsportsIcon from '@mui/icons-material/SportsEsports';
 
-import { errorsActions, sessionActions } from '../../store';
+import { sessionActions } from '../../store';
+import { useCatch } from '../../reactHelper';
 import { useTranslation } from './LocalizationProvider';
 import { useRestriction } from '../util/permissions';
-import { nativePostMessage } from './NativeInterface';
-import fetchOrThrow from '../util/fetchOrThrow';
-import { removeNotificationToken } from '../util/notificationTokens';
-import useGameMembership from '../../game/useGameMembership';
+import useSignOut from '../util/useSignOut';
+import { selectGameScreen } from '../../game/gameScreen';
 import useGameTranslation from '../../game/useGameTranslation';
 
 const BottomMenu = () => {
@@ -42,9 +41,11 @@ const BottomMenu = () => {
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
 
   const [anchorEl, setAnchorEl] = useState(null);
-  // Every game member has a Game page: players and supporters manage their jokers, hunters the speedhunts.
-  // Membership comes from /api/game-status.
-  const showGame = Boolean(useGameMembership());
+  // Every member of an open game has a Game page; administrators have none. Reports need a game or an administrator.
+  const screen = useSelector(selectGameScreen);
+  const showGame = screen === 'game';
+  const showReports = !disableReports && (showGame || screen === 'operator');
+  const signOut = useSignOut();
 
   const currentSelection = () => {
     if (location.pathname === `/settings/user/${user.id}`) {
@@ -70,47 +71,12 @@ const BottomMenu = () => {
     navigate(`/settings/user/${user.id}`);
   };
 
-  const handleLogout = async () => {
+  const handleLogout = useCatch(async () => {
     setAnchorEl(null);
-
-    try {
-      const notificationToken = window.localStorage.getItem('notificationToken');
-      if (notificationToken) {
-        const response = await fetchOrThrow('/api/session');
-        const currentUser = await response.json();
-        const tokens = removeNotificationToken(
-          currentUser.attributes?.notificationTokens,
-          notificationToken,
-        );
-        if (currentUser.id === user.id && tokens !== currentUser.attributes?.notificationTokens) {
-          const updatedUser = {
-            ...currentUser,
-            attributes: {
-              ...currentUser.attributes,
-              notificationTokens: tokens || undefined,
-            },
-          };
-          await fetchOrThrow(`/api/users/${user.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(updatedUser),
-          });
-        }
-        window.localStorage.removeItem('notificationToken');
-      }
-    } catch {
-      dispatch(
-        errorsActions.push(
-          'Could not remove this phone’s push token. Notification settings may need to be updated.',
-        ),
-      );
-    }
-
-    await fetch('/api/session', { method: 'DELETE' });
-    nativePostMessage('logout');
+    await signOut();
     navigate('/login');
     dispatch(sessionActions.updateUser(null));
-  };
+  });
 
   const handleSelection = (event, value) => {
     switch (value) {
@@ -142,9 +108,6 @@ const BottomMenu = () => {
       case 'account':
         setAnchorEl(event.currentTarget);
         break;
-      case 'logout':
-        handleLogout();
-        break;
       default:
         break;
     }
@@ -169,7 +132,7 @@ const BottomMenu = () => {
             value="game"
           />
         )}
-        {!disableReports && (
+        {showReports && (
           <BottomNavigationAction
             label={t('reportTitle')}
             icon={<DescriptionIcon />}
@@ -183,20 +146,17 @@ const BottomMenu = () => {
             value="settings"
           />
         )}
-        {readonly ? (
-          <BottomNavigationAction
-            label={t('loginLogout')}
-            icon={<ExitToAppIcon />}
-            value="logout"
-          />
-        ) : (
-          <BottomNavigationAction label={t('settingsUser')} icon={<PersonIcon />} value="account" />
-        )}
+        <BottomNavigationAction label={t('settingsUser')} icon={<PersonIcon />} value="account" />
       </BottomNavigation>
       <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={() => setAnchorEl(null)}>
-        <MenuItem onClick={handleAccount}>
-          <Typography color="textPrimary">{t('settingsUser')}</Typography>
-        </MenuItem>
+        <ListSubheader sx={{ lineHeight: 1.5, py: 1, maxWidth: 280, overflowWrap: 'anywhere' }}>
+          {gameT('gameSignedInAs', { name: user.name })}
+        </ListSubheader>
+        {!readonly && (
+          <MenuItem onClick={handleAccount}>
+            <Typography color="textPrimary">{t('settingsUser')}</Typography>
+          </MenuItem>
+        )}
         <MenuItem onClick={handleLogout}>
           <Typography color="error">{t('loginLogout')}</Typography>
         </MenuItem>

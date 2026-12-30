@@ -684,6 +684,5 @@
     "mapDrawingTextExtraLarge": "Extra Large",
     "mapDrawingTextBold": "Bold",
     "mapDrawingTextItalic": "Italic",
-    "mapDrawingOwner": "Owner",
-    "userEnableMapDrawing": "Enable map drawing"
+    "mapDrawingOwner": "Owner"
 }

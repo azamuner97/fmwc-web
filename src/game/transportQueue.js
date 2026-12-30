@@ -13,6 +13,7 @@
 // A reset of the game deletes the entries on the server and starts a new notification generation. An item remembers
 // the generation of its tap: another one now, started after the tap, means that its game no longer exists.
 
+import apiFetch from '../common/util/apiFetch.js';
 import { positiveId } from './gameView.js';
 import {
   MAX_STATIONS,
@@ -624,7 +625,7 @@ const browserRequest = async ({ method = 'GET', url, body }, timeoutMs) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       method,
       cache: 'no-store',
       ...(body ? { headers: { 'Content-Type': 'application/json' } } : {}),

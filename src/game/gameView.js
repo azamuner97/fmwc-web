@@ -94,6 +94,10 @@ export const selectGameMembership = (state) => gameMembership(state.session?.use
 export const selectGameGroups = (state) =>
   gameMembership(state.session?.user, state.game) ? (state.game.status.groups ?? null) : null;
 
+/** What the open session lets this member draw ({ edit, shared }), from the status; null without membership. */
+export const selectGameDrawings = (state) =>
+  gameMembership(state.session?.user, state.game) ? (state.game.status.drawings ?? null) : null;
+
 /** The member's identity (session, member and role), from a membership or a status; null without one. */
 export const gameMemberKey = (value) =>
   positiveId(value?.gameSessionId) && positiveId(value?.memberId) && gameRoles.has(value?.role)

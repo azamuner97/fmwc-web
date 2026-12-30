@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
-import { gameActions } from '../store';
+import { gameActions, sessionActions } from '../store';
+import apiFetch from '../common/util/apiFetch';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import createRefreshScheduler from '../common/util/refreshScheduler';
 import {
@@ -16,20 +17,21 @@ import {
   validGameStatus,
 } from './gameView';
 import { readsTransport, validGameTransport } from './transportView';
+import { readNoGame } from './gameScreen';
 import { QUEUE_RETRY_MS, transportQueue } from './transportQueue';
 import { sentPings } from './sentPingsStore';
 import { gameNotificationHistoryKey } from '../main/gameNotificationHistory';
 import useGameMembership from './useGameMembership';
 
 const REQUEST_LIMIT = 30;
-// Without a live connection nothing announces changes, so the member endpoints are read more often.
+// Without a live connection nothing announces changes, so the member endpoints are read more often, as after an error.
 const DISCONNECTED_REFRESH_MS = 5000;
 const CONNECTED_REFRESH_MS = 30000;
 
 // Rides and visits; null for a member the server refuses them to, or on a server without them.
 const loadTransport = async (member, options) => {
   if (!readsTransport(member.role)) return null;
-  const response = await fetch('/api/game-transport', options);
+  const response = await apiFetch('/api/game-transport', options);
   if (response.status === 403 || response.status === 404) return null;
   if (!response.ok) {
     throw new Error((await response.text()) || `Game transport failed (${response.status})`);
@@ -52,7 +54,7 @@ const notificationGeneration = (state) => {
 
 /**
  * Keeps the game store current for every signed-in account except administrators. Membership comes only from
- * /api/game-status (403 means none); the member's requests, jokers, timetable and rides are read once the status
+ * /api/game-status (a 403 with a reason means none); the member's requests, jokers, timetable and rides are read once the status
  * names a member, and again on the server's game invalidations and reconnects (through requestGameSync), when the app
  * returns to the foreground, and periodically as a fallback. Accounts without membership keep asking at the same
  * interval, so a membership bound later shows up. It also opens the queue of a player's or supporter's saved taps and
@@ -68,10 +70,6 @@ const GameController = () => {
   socketRef.current = socket;
   const key = gameAccountKey(user);
   const memberKey = gameMemberKey(useGameMembership());
-
-  useEffect(() => {
-    dispatch(gameActions.reset(key));
-  }, [dispatch, key]);
 
   useEffect(() => {
     if (!key) return undefined;
@@ -122,26 +120,31 @@ const GameController = () => {
       load: async () => {
         const sentAt = Date.now();
         lastLoad = sentAt;
-        const response = await fetch('/api/game-status', { ...options, cache: 'no-store' });
-        if (response.status === 403) return { member: false };
+        const response = await apiFetch('/api/game-status', { ...options, cache: 'no-store' });
         if (!response.ok) {
-          throw new Error((await response.text()) || `Game status failed (${response.status})`);
+          const body = await response.text();
+          const noGame = response.status === 403 ? readNoGame(body) : null;
+          if (noGame) return { noGame };
+          throw new Error(body || `Game status failed (${response.status})`);
         }
         const receivedAt = Date.now();
         const status = await response.json();
         if (!validGameStatus(status)) throw new Error('Invalid game status');
         clock = serverClock(status.serverTime, sentAt, receivedAt, clock);
         return {
-          member: true,
           status,
           offsetMs: clock.offsetMs,
           refreshedAt: receivedAt,
         };
       },
-      apply: ({ member, ...payload }) => {
+      apply: ({ noGame, ...payload }) => {
         const before = gameMemberKey(membership());
-        if (member) dispatch(gameActions.refreshStatus({ key, ...payload }));
-        else dispatch(gameActions.noMembership({ key }));
+        if (noGame) {
+          dispatch(gameActions.noMembership({ key, noGame }));
+          dispatch(sessionActions.resetLiveFilter());
+        } else {
+          dispatch(gameActions.refreshStatus({ key, ...payload }));
+        }
         const after = gameMemberKey(membership());
         // A new member (or the first status) needs its own details at once.
         if (after && after !== before) detailsScheduler.schedule();
@@ -164,7 +167,8 @@ const GameController = () => {
     });
     schedule();
     const interval = setInterval(() => {
-      const period = socketRef.current ? CONNECTED_REFRESH_MS : DISCONNECTED_REFRESH_MS;
+      const settled = socketRef.current && !store.getState().game.statusError;
+      const period = settled ? CONNECTED_REFRESH_MS : DISCONNECTED_REFRESH_MS;
       if (Date.now() - lastLoad < period) return;
       schedule();
       // Otherwise a new ping is announced; the store asks only while something shows the pings.

@@ -199,12 +199,12 @@ export const canDeleteDrawingInMode = (mode, drawing, user) => {
   return false;
 };
 
-/** The signed-in account with its game role (`gameRole`) from /api/game-status; null without membership. */
-export const withGameRole = (user, role) => (user ? { ...user, gameRole: role ?? null } : user);
+/** The signed-in account with what its open session lets it draw, `drawings` of /api/game-status. */
+export const withGameDrawings = (user, drawings) => (user ? { ...user, drawings } : user);
 
-/** Spectators only watch: they draw nothing. The server decides the sharing of each drawing. */
+/** Members draw if the session lets their role; administrators always. The server decides who sees each drawing. */
 export const canEditDrawings = (user) =>
-  Boolean(user?.administrator || (!user?.disableDrawings && user?.gameRole !== 'spectator'));
+  Boolean(user?.administrator || user?.drawings?.edit === true);
 
 /** The server computes each drawing's capabilities (`canEdit`, `canDelete`) for the signed-in account. */
 export const canEditDrawing = (drawing, user) =>

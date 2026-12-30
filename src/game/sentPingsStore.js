@@ -1,6 +1,7 @@
 // Loads and keeps the signed-in player's or supporter's own sent pings while the Game page or the live map shows
 // them. The server announces a new one with SENT_INVALIDATION, during a live ping every few seconds.
 
+import apiFetch from '../common/util/apiFetch.js';
 import createSyncSignal from '../common/util/syncSignal.js';
 import { gameMemberKey, holdsJokers } from './gameView.js';
 import {
@@ -26,7 +27,7 @@ const empty = Object.freeze({
 });
 
 export const createSentPings = ({
-  request = (...parameters) => fetch(...parameters),
+  request = (...parameters) => apiFetch(...parameters),
   now = () => Date.now(),
   setTimer = (...parameters) => setTimeout(...parameters),
   clearTimer = (timer) => clearTimeout(timer),

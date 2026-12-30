@@ -20,7 +20,7 @@ import {
   normalizeDrawingTextSize,
   nextDrawingDeleteMode,
   staticDrawingFilter,
-  withGameRole,
+  withGameDrawings,
 } from './drawingUtils.js';
 
 const drawing = {
@@ -167,15 +167,13 @@ test('drawing values and permissions are normalized', () => {
   assert.equal(normalizeDrawingColor('#aabbcc'), '#AABBCC');
   assert.equal(normalizeDrawingColor('red'), '#FF0000');
   assert.equal(normalizeDrawingText(`a\r\n${'x'.repeat(250)}`).length, 200);
-  assert.equal(canEditDrawings({ disableDrawings: false, attributes: {} }), true);
-  // The game role comes from the membership of /api/game-status.
-  assert.equal(
-    canEditDrawings(withGameRole({ disableDrawings: false, attributes: {} }, 'spectator')),
-    false,
-  );
-  assert.equal(canEditDrawings(withGameRole({ disableDrawings: false }, 'hunter')), true);
-  assert.equal(withGameRole(null, 'hunter'), null);
-  assert.equal(canEditDrawings({ administrator: true, disableDrawings: true }), true);
+  // The open session decides, not the account.
+  assert.equal(canEditDrawings({ disableDrawings: false }), false);
+  assert.equal(canEditDrawings(withGameDrawings({}, null)), false);
+  assert.equal(canEditDrawings(withGameDrawings({}, { edit: false, shared: true })), false);
+  assert.equal(canEditDrawings(withGameDrawings({ disableDrawings: true }, { edit: true })), true);
+  assert.equal(withGameDrawings(null, { edit: true }), null);
+  assert.equal(canEditDrawings({ administrator: true }), true);
 });
 
 test('drawing visibility is isolated by user and safely defaults to visible', () => {
@@ -224,15 +222,16 @@ test('drawing erase modes are mutually exclusive and restrict eligible targets',
 });
 
 test('server capabilities authorize shared editing and deletion without trusting ownership', () => {
-  const user = { id: 7, disableDrawings: false, attributes: {} };
+  const user = { id: 7, drawings: { edit: true, shared: true } };
   const shared = { id: 10, ownerId: 8, canEdit: true, canDelete: true };
   assert.equal(canEditDrawing(shared, user), true);
   assert.equal(canDeleteDrawingInMode('foreign', shared, user), true);
   assert.equal(canDeleteDrawingInMode('own', shared, user), false);
   assert.equal(canEditDrawing({ ...shared, canEdit: false }, user), false);
   assert.equal(canDeleteDrawing({ ...shared, canDelete: false }, user), false);
-  assert.equal(canEditDrawing(shared, { ...user, disableDrawings: true }), false);
-  assert.equal(canDeleteDrawing(shared, withGameRole(user, 'spectator')), false);
+  const watching = withGameDrawings(user, { edit: false, shared: true });
+  assert.equal(canEditDrawing(shared, watching), false);
+  assert.equal(canDeleteDrawing(shared, watching), false);
   assert.equal(canEditDrawing({ id: 10, ownerId: 7 }, user), false, 'ownership grants nothing');
   assert.equal(canDeleteDrawing({ id: 10, ownerId: 7 }, user), false, 'ownership grants nothing');
   assert.equal(canEditDrawing({ id: 10, ownerId: 7, canEdit: false }, user), false);

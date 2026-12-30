@@ -51,6 +51,22 @@ window.handleLoginToken = (token) => {
   handleLoginTokenListeners.forEach((listener) => listener(token));
 };
 
+/** The login token the phone app holds, or null: a browser has none, and an app without one does not answer. */
+export const requestLoginToken = () =>
+  new Promise((resolve) => {
+    if (!nativeEnvironment) {
+      resolve(null);
+      return;
+    }
+    const finish = (token) => {
+      handleLoginTokenListeners.delete(finish);
+      resolve(token);
+    };
+    handleLoginTokenListeners.add(finish);
+    setTimeout(finish, 2000, null);
+    nativePostMessage('authentication');
+  });
+
 const updateNotificationTokenListeners = new Set();
 window.updateNotificationToken = (token) => {
   updateNotificationTokenListeners.forEach((listener) => listener(token));

@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Button, TextField, Typography, Snackbar, IconButton } from '@mui/material';
+import { Button, TextField, Typography, Snackbar } from '@mui/material';
 import { makeStyles } from 'tss-react/mui';
-import { useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import LoginLayout from './LoginLayout';
 import { useTranslation } from '../common/components/LocalizationProvider';
 import { snackBarDurationShortMs } from '../common/util/duration';
 import { useCatch, useAsyncTask } from '../reactHelper';
 import { sessionActions } from '../store';
-import BackIcon from '../common/components/BackIcon';
 import PasswordField from '../common/components/PasswordField';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 
@@ -18,22 +17,17 @@ const useStyles = makeStyles()((theme) => ({
     flexDirection: 'column',
     gap: theme.spacing(2),
   },
-  header: {
-    display: 'flex',
-    alignItems: 'center',
-  },
   title: {
     fontSize: theme.spacing(3),
     fontWeight: 500,
-    marginLeft: theme.spacing(1),
     textTransform: 'uppercase',
   },
 }));
 
+/** The first administrator of an empty server; everybody else gets an invitation. */
 const RegisterPage = () => {
   const { classes } = useStyles();
   const dispatch = useDispatch();
-  const navigate = useNavigate();
   const t = useTranslation();
 
   const server = useSelector((state) => state.session.server);
@@ -65,19 +59,15 @@ const RegisterPage = () => {
     setSnackbarOpen(true);
   });
 
+  if (!server.newServer) {
+    return <Navigate to="/login" replace />;
+  }
   return (
     <LoginLayout>
       <div className={classes.container}>
-        <div className={classes.header}>
-          {!server.newServer && (
-            <IconButton color="primary" onClick={() => navigate('/login')}>
-              <BackIcon />
-            </IconButton>
-          )}
-          <Typography className={classes.title} color="primary">
-            {t('loginRegister')}
-          </Typography>
-        </div>
+        <Typography className={classes.title} color="primary">
+          {t('loginRegister')}
+        </Typography>
         <TextField
           required
           label={t('sharedName')}
@@ -101,7 +91,7 @@ const RegisterPage = () => {
           label={t('userPassword')}
           name="password"
           value={password}
-          autoComplete="current-password"
+          autoComplete="new-password"
           onChange={(event) => setPassword(event.target.value)}
         />
         {totpForce && (
@@ -120,7 +110,7 @@ const RegisterPage = () => {
           color="secondary"
           onClick={handleSubmit}
           type="submit"
-          disabled={!name || !password || !(server.newServer || /(.+)@(.+)\.(.{2,})/.test(email))}
+          disabled={!name || !email || !password}
           fullWidth
         >
           {t('loginRegister')}
@@ -128,10 +118,7 @@ const RegisterPage = () => {
       </div>
       <Snackbar
         open={snackbarOpen}
-        onClose={() => {
-          dispatch(sessionActions.updateServer({ ...server, newServer: false }));
-          navigate('/login');
-        }}
+        onClose={() => dispatch(sessionActions.updateServer({ ...server, newServer: false }))}
         autoHideDuration={snackBarDurationShortMs}
         message={t('loginCreated')}
       />

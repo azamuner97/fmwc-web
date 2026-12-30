@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 import { devicesActions, errorsActions, gameProximityActions, sessionActions } from '../store';
+import apiFetch from '../common/util/apiFetch';
 import createRefreshScheduler from '../common/util/refreshScheduler';
 import {
   readsProximityAccess,
@@ -45,10 +46,12 @@ const GameProximityController = () => {
         const options = { signal: controller.signal };
         const [devicesResponse, positionsResponse, circlesResponse, accessResponse] =
           await Promise.all([
-            fetch('/api/devices', options),
-            fetch('/api/positions', options),
-            circlesAllowed ? fetch('/api/game-proximity/circles', options) : Promise.resolve(null),
-            accessAllowed ? fetch('/api/game-proximity/access', options) : Promise.resolve(null),
+            apiFetch('/api/devices', options),
+            apiFetch('/api/positions', options),
+            circlesAllowed
+              ? apiFetch('/api/game-proximity/circles', options)
+              : Promise.resolve(null),
+            accessAllowed ? apiFetch('/api/game-proximity/access', options) : Promise.resolve(null),
           ]);
         if (!devicesResponse.ok || !positionsResponse.ok)
           throw new Error('Could not refresh device access');

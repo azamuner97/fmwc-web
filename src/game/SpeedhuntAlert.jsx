@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Box, Typography } from '@mui/material';
+import apiFetch from '../common/util/apiFetch';
 import createRefreshScheduler from '../common/util/refreshScheduler';
 import { speedhuntLabel } from './gameText';
 import { listenGameSync } from './gameView';
@@ -15,7 +16,7 @@ const SpeedhuntAlert = () => {
     const controller = new AbortController();
     const scheduler = createRefreshScheduler({
       load: async () => {
-        const response = await fetch('/api/game-status/speedhunt', {
+        const response = await apiFetch('/api/game-status/speedhunt', {
           signal: controller.signal,
           cache: 'no-store',
         });

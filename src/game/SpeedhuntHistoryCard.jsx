@@ -15,6 +15,7 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { formatTime } from '../common/util/formatter';
 import { listenGameSync, SPEEDHUNT_HISTORY_INVALIDATION } from './gameView';
+import apiFetch from '../common/util/apiFetch';
 import useGameTranslation from './useGameTranslation';
 
 const statusLabels = {
@@ -35,7 +36,7 @@ const SpeedhuntHistoryCard = ({ gameSessionId, running, refreshedAt, statusError
     const controller = new AbortController();
     const load = async () => {
       try {
-        const response = await fetch('/api/game-status/speedhunt-history', {
+        const response = await apiFetch('/api/game-status/speedhunt-history', {
           signal: controller.signal,
           cache: 'no-store',
         });
