@@ -1,5 +1,5 @@
-import { sessionActions } from './session';
-import { devicesActions } from './devices';
+import { sessionActions } from './session.js';
+import { devicesActions } from './devices.js';
 
 const threshold = 3; // per second
 const minInterval = 1500;
@@ -16,7 +16,7 @@ export default () => (next) => {
   let counter = 0;
   let currentInterval = minInterval;
 
-  const tick = () => {
+  const flush = () => {
     if (throttled) {
       const start = performance.now();
 
@@ -49,6 +49,10 @@ export default () => (next) => {
       );
       currentInterval = Math.min(Math.max(totalTime * scaleFactor, minInterval), maxInterval);
     }
+  };
+
+  const tick = () => {
+    flush();
 
     const shouldThrottle = (counter * 1000) / currentInterval > threshold;
     if (throttled != shouldThrottle) {
@@ -63,6 +67,14 @@ export default () => (next) => {
   setTimeout(tick, currentInterval);
 
   return (action) => {
+    // A reload compares the positions held at its start and at its end, so none may wait here then.
+    if (
+      action.type === sessionActions.requestPositions.type ||
+      action.type === sessionActions.refreshPositions.type
+    ) {
+      flush();
+    }
+
     if (
       action.type !== devicesActions.update.type &&
       action.type !== sessionActions.updatePositions.type

@@ -1,4 +1,7 @@
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice, original } from '@reduxjs/toolkit';
+
+// The server leaves a last location out of its list once the fix is older than this (`database.positionPeriod`).
+const positionPeriodMs = 90 * 24 * 60 * 60 * 1000;
 
 const defaultLiveFilter = () => ({
   statuses: [],
@@ -6,7 +9,7 @@ const defaultLiveFilter = () => ({
   geofences: [],
 });
 
-const { reducer, actions } = createSlice({
+const { reducer, actions, caseReducers } = createSlice({
   name: 'session',
   initialState: {
     server: null,
@@ -15,6 +18,7 @@ const { reducer, actions } = createSlice({
     includeLogs: false,
     logs: [],
     positions: {},
+    requestedPositions: {},
     history: {},
     liveFilter: defaultLiveFilter(),
     liveFilterMap: false,
@@ -92,6 +96,27 @@ const { reducer, actions } = createSlice({
         } else {
           state.history = {};
         }
+      });
+    },
+    // A reload of all positions starts. What is held then is kept to tell at its end which ones arrived meanwhile.
+    requestPositions(state) {
+      state.requestedPositions = state.positions;
+    },
+    // The answer to it: `devices` and their `positions`. A device without one has no last location any more, or one
+    // that is too old for the list, as that of a tracker with a wrong clock; only the latter stays.
+    refreshPositions(state, action) {
+      const { devices, positions, now } = action.payload;
+      const { positions: held, requestedPositions: requested } = original(state);
+      const arrived = (deviceId) => held[deviceId] && held[deviceId] !== requested[deviceId];
+      const answered = new Set(positions.map((position) => position.deviceId));
+      devices.forEach(({ id, positionId }) => {
+        if (!held[id] || answered.has(id) || arrived(id)) return;
+        if (positionId && now - Date.parse(held[id].fixTime) > positionPeriodMs) return;
+        delete state.positions[id];
+        delete state.history[id];
+      });
+      caseReducers.updatePositions(state, {
+        payload: positions.filter((position) => !arrived(position.deviceId)),
       });
     },
   },

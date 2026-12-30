@@ -44,6 +44,7 @@ const GameProximityController = () => {
     const scheduler = createRefreshScheduler({
       load: async () => {
         const options = { signal: controller.signal };
+        dispatch(sessionActions.requestPositions());
         const [devicesResponse, positionsResponse, circlesResponse, accessResponse] =
           await Promise.all([
             apiFetch('/api/devices', options),
@@ -85,13 +86,16 @@ const GameProximityController = () => {
         access = grants;
         accessRef.current.grants = grants;
         const allowed = devices.map((device) => device.id);
+        // First, because it lets through the older updates that wait in the throttle.
+        dispatch(
+          sessionActions.refreshPositions({
+            devices,
+            positions: positions.filter((position) => allowed.includes(position.deviceId)),
+            now: Date.now(),
+          }),
+        );
         dispatch(devicesActions.refresh(devices));
         dispatch(sessionActions.pruneDeviceAccess(allowed));
-        dispatch(
-          sessionActions.updatePositions(
-            positions.filter((position) => allowed.includes(position.deviceId)),
-          ),
-        );
         if (selectedRef.current != null && !allowed.includes(selectedRef.current))
           dispatch(devicesActions.selectId(null));
         dispatch(gameProximityActions.refresh({ memberKey, circles }));
