@@ -23,7 +23,7 @@ import { useCatch } from '../../reactHelper';
 import { useTranslation } from './LocalizationProvider';
 import { useRestriction } from '../util/permissions';
 import useSignOut from '../util/useSignOut';
-import { selectGameScreen } from '../../game/gameScreen';
+import { selectGameScreen, showsMap } from '../../game/gameScreen';
 import useGameTranslation from '../../game/useGameTranslation';
 
 const BottomMenu = () => {
@@ -41,10 +41,10 @@ const BottomMenu = () => {
   const selectedDeviceId = useSelector((state) => state.devices.selectedId);
 
   const [anchorEl, setAnchorEl] = useState(null);
-  // Every member of an open game has a Game page; administrators have none. Reports need a game or an administrator.
+  // Every member of an open game has a Game page; administrators have none. Reports belong to the map.
   const screen = useSelector(selectGameScreen);
   const showGame = screen === 'game';
-  const showReports = !disableReports && (showGame || screen === 'operator');
+  const showReports = !disableReports && showsMap(screen);
   const signOut = useSignOut();
 
   const currentSelection = () => {

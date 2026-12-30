@@ -355,7 +355,7 @@ const StatusCard = ({
               {navigationAppTitle}
             </MenuItem>
           )}
-          {!shareDisabled && !user.temporary && (
+          {!shareDisabled && user.administrator && (
             <MenuItem onClick={() => navigate(`/settings/device/${deviceId}/share`)}>
               <Typography color="secondary">{t('sharedShare')}</Typography>
             </MenuItem>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { gameScreen, needsGame, readNoGame } from './gameScreen.js';
+import { gameScreen, needsGame, readNoGame, showsMap } from './gameScreen.js';
 import { gameActions, gameReducer } from '../store/game.js';
 import { sessionActions } from '../store/session.js';
 
@@ -32,6 +32,15 @@ test('nothing is claimed before the server has answered this account', () => {
 test('administrators see the map at once', () => {
   const administrator = { id: 1, administrator: true };
   assert.equal(gameScreen(administrator, run()), 'operator');
+});
+
+test('a shared link shows its map without a game', () => {
+  assert.equal(gameScreen({ id: 7, temporary: true }, run()), 'shared');
+  assert.deepEqual(['operator', 'shared', 'game', 'closed', 'noGame', 'loading'].filter(showsMap), [
+    'operator',
+    'shared',
+    'game',
+  ]);
 });
 
 test('no game, an open one and a closed one', () => {

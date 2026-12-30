@@ -15,7 +15,7 @@ import { listenUnauthorized } from './common/util/apiFetch';
 import fetchOrThrow from './common/util/fetchOrThrow';
 import { readSession } from './common/util/session';
 import NoGamePage from './game/NoGamePage';
-import { needsGame, selectGameScreen } from './game/gameScreen';
+import { needsGame, selectGameScreen, showsMap } from './game/gameScreen';
 import SpeedhuntAlert from './game/SpeedhuntAlert';
 import useGameMembership from './game/useGameMembership';
 import useGameTranslation from './game/useGameTranslation';
@@ -51,7 +51,6 @@ const App = () => {
   const user = useSelector((state) => state.session.user);
   const userId = user?.id;
   const screen = useSelector(selectGameScreen);
-  const showGameData = screen === 'game' || screen === 'operator';
   // Counts the attempts to learn who is signed in while the server does not answer.
   const [attempt, setAttempt] = useState(0);
   // Administrators and game members (from /api/game-status) see the anonymous speedhunt banner.
@@ -146,7 +145,7 @@ const App = () => {
       <MotionController />
       {speedhuntAccount && <SpeedhuntAlert key={speedhuntAccount} />}
       <div className={classes.page}>
-        {showGameData || !needsGame(pathname) ? <Outlet /> : <NoGamePage screen={screen} />}
+        {showsMap(screen) || !needsGame(pathname) ? <Outlet /> : <NoGamePage screen={screen} />}
       </div>
       {!desktop && (
         <div className={classes.menu}>

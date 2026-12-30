@@ -100,7 +100,7 @@ const GroupsPage = () => {
                   customActions={[
                     actionConnections,
                     ...(!limitCommands ? [actionCommand] : []),
-                    ...(!shareDisabled && !user.temporary ? [actionShare] : []),
+                    ...(!shareDisabled && user.administrator ? [actionShare] : []),
                   ]}
                 />
               </TableCell>

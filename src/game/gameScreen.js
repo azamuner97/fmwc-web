@@ -1,12 +1,14 @@
 import { gameMembership, gameMembershipKnown } from './gameView.js';
 
 /**
- * What the signed-in account sees: 'operator' for administrators, 'game' in an open session, 'closed' after it,
- * 'noGame' without one, and 'loading' until the server has said which.
+ * What the signed-in account sees: 'operator' for administrators, 'shared' for whoever opened a link that an
+ * administrator shared, 'game' in an open session, 'closed' after it, 'noGame' without one, and 'loading' until the
+ * server has said which.
  */
 export const gameScreen = (user, game) => {
   if (!user) return 'loading';
   if (user.administrator) return 'operator';
+  if (user.temporary) return 'shared';
   if (!gameMembershipKnown(user, game)) return 'loading';
   if (gameMembership(user, game)) return 'game';
   return game.noGame?.sessionName ? 'closed' : 'noGame';
@@ -24,6 +26,9 @@ export const readNoGame = (body) => {
   if (value?.code === 'closed') return { sessionName: value.sessionName, closedAt: value.closedAt };
   return null;
 };
+
+/** Whether this screen has a map; the others are a message in its place. */
+export const showsMap = (screen) => ['operator', 'shared', 'game'].includes(screen);
 
 export const selectGameScreen = (state) => gameScreen(state.session.user, state.game);
 
