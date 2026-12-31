@@ -241,6 +241,11 @@ const InvitePage = () => {
         >
           {gameT(newPassword ? 'gameInvitePasswordSave' : 'gameInviteCreate')}
         </Button>
+        {!newPassword && !previous && (
+          <Button size="small" onClick={() => navigate('/login', { replace: true })}>
+            {gameT('gameInviteHaveAccount')}
+          </Button>
+        )}
       </>
     );
   }

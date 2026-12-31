@@ -85,6 +85,7 @@
     "gameInviteInfoShow": "Info zum Konto",
     "gameInviteInfo": "Mit diesem Namen meldest du dich an, und so heisst du im Spiel. Die Spielleitung kann ihn für ein Spiel ändern.",
     "gameInviteCreate": "Konto erstellen",
+    "gameInviteHaveAccount": "Ich habe schon ein Konto",
     "gameInvitePasswordTitle": "Neues Passwort",
     "gameInvitePasswordInfoShow": "Info zum neuen Passwort",
     "gameInvitePasswordInfo": "Auf anderen Telefonen wirst du damit abgemeldet.",

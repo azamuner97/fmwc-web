@@ -85,6 +85,7 @@
     "gameInviteInfoShow": "About the account",
     "gameInviteInfo": "You sign in with this name, and it is your name in the game. The operator can change it for a game.",
     "gameInviteCreate": "Create account",
+    "gameInviteHaveAccount": "I already have an account",
     "gameInvitePasswordTitle": "New password",
     "gameInvitePasswordInfoShow": "About the new password",
     "gameInvitePasswordInfo": "This signs you out on other phones.",
