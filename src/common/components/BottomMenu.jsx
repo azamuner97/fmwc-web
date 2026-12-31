@@ -73,7 +73,11 @@ const BottomMenu = () => {
 
   const handleLogout = useCatch(async () => {
     setAnchorEl(null);
-    await signOut();
+    try {
+      await signOut();
+    } catch {
+      throw new Error(gameT('gameServerUnreachable'));
+    }
     navigate('/login');
     dispatch(sessionActions.updateUser(null));
   });
