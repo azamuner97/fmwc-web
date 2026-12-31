@@ -1,7 +1,7 @@
 import { useTheme, useMediaQuery } from '@mui/material';
 import { useSelector } from 'react-redux';
 import { makeStyles } from 'tss-react/mui';
-import Logo from '../resources/images/logo.svg?react';
+import defaultLogo from '../resources/images/logo.webp';
 
 const useStyles = makeStyles()((theme) => ({
   image: {
@@ -12,11 +12,15 @@ const useStyles = makeStyles()((theme) => ({
     height: 'auto',
     margin: theme.spacing(2),
   },
+  // A thin edge, so that the light letters stand out on a light background too.
+  edge: {
+    filter: 'drop-shadow(0 0 1px rgba(0, 0, 0, 0.8))',
+  },
 }));
 
-const LogoImage = ({ color }) => {
+const LogoImage = () => {
   const theme = useTheme();
-  const { classes } = useStyles();
+  const { classes, cx } = useStyles();
 
   const expanded = !useMediaQuery(theme.breakpoints.down('lg'));
 
@@ -29,7 +33,9 @@ const LogoImage = ({ color }) => {
     }
     return <img className={classes.image} src={logo} alt="" />;
   }
-  return <Logo className={classes.image} style={{ color }} />;
+  return (
+    <img className={cx(classes.image, classes.edge)} src={defaultLogo} alt="Fang mi wet chasch" />
+  );
 };
 
 export default LogoImage;

@@ -12,6 +12,8 @@ import { sessionActions } from './session.js';
 // them.
 // `membership` is 'unknown' until the first status answer, then 'member' or 'none' (the server answered 403). With
 // 'none', `noGame` holds the name and closing time of the account's last session if that is closed, else it is empty.
+// `silentChanges` counts the changes the server announced that the status does not show, such as another phone that
+// sends for the member now.
 const initialState = {
   key: null,
   membership: 'unknown',
@@ -28,6 +30,7 @@ const initialState = {
   transportQueue: null,
   offsetMs: 0,
   refreshedAt: null,
+  silentChanges: 0,
 };
 
 const clearDetails = (state) => {
@@ -67,7 +70,7 @@ const { reducer, actions } = createSlice({
       state.transportQueue = queue;
     },
     refreshStatus(state, action) {
-      const { key, status, offsetMs, refreshedAt } = action.payload;
+      const { key, status, offsetMs, refreshedAt, announced } = action.payload;
       if (key !== state.key) return;
       const sameMember = gameMemberKey(state.status) === gameMemberKey(status);
       if (!sameMember) clearDetails(state);
@@ -75,6 +78,8 @@ const { reducer, actions } = createSlice({
       // derived from it (such as the map filter) are not recomputed.
       if (!sameMember || !status.hash || state.status?.hash !== status.hash) {
         state.status = status;
+      } else if (announced) {
+        state.silentChanges += 1;
       }
       state.membership = 'member';
       state.noGame = null;

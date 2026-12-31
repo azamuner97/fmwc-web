@@ -9,6 +9,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" sizes="180x180" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/styles.css">
+    <meta name="apple-mobile-web-app-title" content="${shortTitle}" />
     <title>${title}</title>
     <style>
       .loader {
@@ -20,7 +21,7 @@
     </style>
   </head>
   <body>
-    <noscript>Enable JavaScript to use <a href="https://www.traccar.org/">Traccar GPS Tracking System</a>.</noscript>
+    <noscript>Enable JavaScript to use ${title}.</noscript>
     <div id="root" class="root"></div>
     <div class="loader"></div>
     <script type="module" src="/src/index.jsx" onerror="alert('Loading error.')"></script>

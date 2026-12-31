@@ -5,6 +5,7 @@ import { useAsyncTask } from '../../reactHelper';
 import { sessionActions } from '../../store';
 import fetchOrThrow from '../util/fetchOrThrow';
 import { addNotificationToken } from '../util/notificationTokens';
+import { selectPhoneConfig } from '../../game/phoneConfig';
 import { useLocalization } from './LocalizationProvider';
 
 export const nativeEnvironment =
@@ -148,6 +149,12 @@ const NativeInterface = () => {
     }).catch(() => {});
     return () => controller.abort();
   }, [userId, registration, language]);
+
+  // Once for every change this page learns of, the phone app reads its configuration again.
+  const phoneConfig = useSelector(selectPhoneConfig);
+  useEffect(() => {
+    if (phoneConfig) nativePostMessage('game');
+  }, [phoneConfig]);
 
   return null;
 };

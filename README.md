@@ -4,7 +4,18 @@
 
 This fork provides the web interface for the Traccar game server. It adds
 participant badges, a role-specific Game page, game alerts, proximity overlays,
-shared drawings, and multi-device replay.
+shared drawings, and multi-device replay. Players know it as "Fang mi wet chasch"
+(FMWC); the server fills in the name (`${title}`, `${shortTitle}` in `index.html`
+and the manifest).
+
+The icons in `public/` and `src/resources/images/logo.webp` are made from the
+originals of the logo, which are not in this repository. In
+`maskable-icon-512x512.png` everything that matters lies in the middle 80 %,
+because phones cut the rest.
+
+The page tells the phone app around it with messages (`NativeInterface.js`) who is
+signed in (`login`, `logout`) and when to read its configuration again (`game`,
+`src/game/phoneConfig.js`).
 
 The server pins the web revision used in each build. See the server's
 [development instructions](https://github.com/azamuner97/traccar/blob/project/AGENTS.md)

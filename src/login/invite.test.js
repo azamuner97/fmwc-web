@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acceptance, askInvitation, inviteCode, passwordProblem, refusedCode } from './invite.js';
+import {
+  acceptance,
+  appOffer,
+  askInvitation,
+  inviteCode,
+  passwordProblem,
+  refusedCode,
+} from './invite.js';
 import en from '../resources/l10n/en.json' with { type: 'json' };
 
 const ask = (response) => askInvitation('check', { code: 'abc' }, response);
@@ -10,6 +17,38 @@ test('the code is what follows the # of the address', () => {
   assert.equal(inviteCode('#aB3_-x'), 'aB3_-x');
   assert.equal(inviteCode(''), '');
   assert.equal(inviteCode('#'), '');
+});
+
+test('a phone outside the app is offered the app, and nothing else is', () => {
+  const code = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const open = `ch.fangmiwetchasch.app://invite#${code}`;
+  const attributes = { appUrlIos: 'https://ios.example', appUrlAndroid: 'https://android.example' };
+  const phones = {
+    iphone: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)' },
+    ipad: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 5 },
+    android: { userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9)', maxTouchPoints: 5 },
+  };
+  const offer = (navigator, changes) =>
+    appOffer(changes?.code ?? code, { native: false, navigator, attributes, ...changes });
+
+  assert.deepEqual(offer(phones.iphone), { open, install: 'https://ios.example' });
+  assert.deepEqual(offer(phones.ipad), { open, install: 'https://ios.example' });
+  assert.deepEqual(offer(phones.android), { open, install: 'https://android.example' });
+  assert.deepEqual(
+    offer(phones.android, { attributes: { appUrlIos: 'https://ios.example' } }),
+    { open, install: null },
+    'without an address for this system there is nothing to install',
+  );
+  for (const computer of [
+    { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints: 0 },
+    { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', maxTouchPoints: 10 },
+  ]) {
+    assert.equal(offer(computer), null);
+  }
+  assert.equal(offer(phones.iphone, { native: {} }), null, 'in the app the page stays as it is');
+  for (const wrong of ['', 'ABC', `${code}A`, code.replace('A', '1'), `${code.slice(1)}/`]) {
+    assert.equal(offer(phones.iphone, { code: wrong }), null, wrong);
+  }
 });
 
 test('the code goes to the server in the body, never in the address', async () => {

@@ -75,6 +75,8 @@ const GameController = () => {
     if (!key) return undefined;
     const controller = new AbortController();
     let lastLoad = 0;
+    // Whether the server has announced a change of the status since its last answer.
+    let announced = false;
     let clock = null;
     const options = { signal: controller.signal };
     const membership = () => selectGameMembership(store.getState());
@@ -143,8 +145,9 @@ const GameController = () => {
           dispatch(gameActions.noMembership({ key, noGame }));
           dispatch(sessionActions.resetLiveFilter());
         } else {
-          dispatch(gameActions.refreshStatus({ key, ...payload }));
+          dispatch(gameActions.refreshStatus({ key, ...payload, announced }));
         }
+        announced = false;
         const after = gameMemberKey(membership());
         // A new member (or the first status) needs its own details at once.
         if (after && after !== before) detailsScheduler.schedule();
@@ -161,6 +164,7 @@ const GameController = () => {
       if (membership()) detailsScheduler.schedule();
     };
     const unsubscribe = listenGameSync((resources) => {
+      if (resources?.includes('game-status')) announced = true;
       if (!resources || resources.some((resource) => GAME_INVALIDATIONS.includes(resource))) {
         schedule();
       }

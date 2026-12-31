@@ -94,7 +94,8 @@ const LoginPage = () => {
       });
       if (response.ok) {
         const user = await response.json();
-        generateLoginToken();
+        // Before the page tells the phone app that its settings may have changed: the app reads them with the token.
+        await generateLoginToken();
         enter(user);
       } else if (response.status === 401 && response.headers.get('WWW-Authenticate') === 'TOTP') {
         setCodeEnabled(true);
@@ -162,9 +163,7 @@ const LoginPage = () => {
         <LanguageSelect />
       </div>
       <div className={classes.container}>
-        {useMediaQuery(theme.breakpoints.down('lg')) && (
-          <LogoImage color={theme.palette.primary.main} />
-        )}
+        {useMediaQuery(theme.breakpoints.down('lg')) && <LogoImage />}
         {!openIdForced && (
           <>
             <TextField
