@@ -19,20 +19,26 @@ export const nativePostMessage = (message) => {
   }
 };
 
+const createLoginToken = async () => {
+  try {
+    const expiration = dayjs().add(6, 'months').toISOString();
+    const response = await fetch('/api/session/token', {
+      method: 'POST',
+      body: new URLSearchParams(`expiration=${expiration}`),
+    });
+    return response.ok ? await response.text() : '';
+  } catch {
+    return '';
+  }
+};
+
+/** Hands the phone app its own sign-in. Without one it cannot send, so a failure is not accepted at once. */
 export const generateLoginToken = async () => {
   if (nativeEnvironment) {
-    let token = '';
-    try {
-      const expiration = dayjs().add(6, 'months').toISOString();
-      const response = await fetch('/api/session/token', {
-        method: 'POST',
-        body: new URLSearchParams(`expiration=${expiration}`),
-      });
-      if (response.ok) {
-        token = await response.text();
-      }
-    } catch {
-      token = '';
+    let token = await createLoginToken();
+    for (let retries = 2; !token && retries > 0; retries -= 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      token = await createLoginToken();
     }
     nativePostMessage(`login|${token}`);
   }
