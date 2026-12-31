@@ -90,7 +90,7 @@
     "gameInvitePasswordInfo": "Auf anderen Telefonen wirst du damit abgemeldet.",
     "gameInvitePasswordSave": "Passwort speichern",
     "gameInvitePasswordHint": "Mindestens 8 Zeichen",
-    "gameInviteSignedIn": "Du bist als {name} angemeldet. Hier wirst du abgemeldet, sobald du weitermachst.",
+    "gameInviteSignedIn": "Du bist als {name} angemeldet. Löst du diesen Code ein, wirst du hier abgemeldet.",
     "gameInviteStay": "Weiter als {name}",
     "gameInviteInvalid": "Dieser Code gilt nicht",
     "gameInviteExpired": "Dieser Code ist abgelaufen",

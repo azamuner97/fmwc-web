@@ -90,7 +90,7 @@
     "gameInvitePasswordInfo": "This signs you out on other phones.",
     "gameInvitePasswordSave": "Save password",
     "gameInvitePasswordHint": "At least 8 characters",
-    "gameInviteSignedIn": "You are signed in as {name}. Going on signs you out here.",
+    "gameInviteSignedIn": "You are signed in as {name}. Using this code signs you out here.",
     "gameInviteStay": "Continue as {name}",
     "gameInviteInvalid": "This code is not valid",
     "gameInviteExpired": "This code has expired",

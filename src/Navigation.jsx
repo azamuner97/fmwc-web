@@ -50,7 +50,6 @@ const PreferencesPage = lazy(() => import('./settings/PreferencesPage'));
 const AccumulatorsPage = lazy(() => import('./settings/AccumulatorsPage'));
 const CommandDevicePage = lazy(() => import('./settings/CommandDevicePage'));
 const CommandGroupPage = lazy(() => import('./settings/CommandGroupPage'));
-const ChangeServerPage = lazy(() => import('./login/ChangeServerPage'));
 const DevicesPage = lazy(() => import('./settings/DevicesPage'));
 const ScheduledPage = lazy(() => import('./reports/ScheduledPage'));
 const DeviceConnectionsPage = lazy(() => import('./settings/DeviceConnectionsPage'));
@@ -126,7 +125,6 @@ const Navigation = () => {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/invite" element={<InvitePage />} />
-        <Route path="/change-server" element={<ChangeServerPage />} />
         <Route path="/" element={<App />}>
           <Route index element={<MainPage />} />
 
