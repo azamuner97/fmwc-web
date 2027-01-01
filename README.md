@@ -18,7 +18,7 @@ signed in (`login`, `logout`) and when to read its configuration again (`game`,
 `src/game/phoneConfig.js`).
 
 The server pins the web revision used in each build. See the server's
-[development instructions](https://github.com/azamuner97/traccar/blob/project/AGENTS.md)
+[development instructions](https://github.com/azamuner97/fmwc-server/blob/project/AGENTS.md)
 for local setup and verification. Upstream web build documentation is available
 on the [Traccar website](https://www.traccar.org/build-web-app/).
 
